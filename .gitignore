@@ -1,7 +1,6 @@
-# Veri seti görselleri ve ham etiketler
+# Ham veri setini ve genel görselleri engelle (13.1 GB buraya takılır)
 data/raw/
 data/processed/*.npy
-data/processed/*.pkl
 *.jpg
 *.jpeg
 *.png
@@ -9,9 +8,14 @@ data/processed/*.pkl
 *.avi
 *.xml
 
-# Rapor için üretilen küçük CSV özet tablolarına izin ver
+# İSTİSNALAR: GitHub'a yüklenmesine izin verilen küçük çıktılar
 !results/*.csv
+!results/*.png
 !data/processed/*.csv
+!models/*.joblib
+!demo_images/*.jpg
+!demo_images/*.png
+!**/.gitkeep
 
 # Python ve IDE önbellekleri
 __pycache__/
