@@ -6,7 +6,7 @@ import pandas as pd
 from configs.params import PPE_HSV_RANGES
 
 
- FEATURE_NAMES = [
+FEATURE_NAMES = [
     "Area",
     "Perimeter",
     "AspectRatio",
