@@ -1,7 +1,6 @@
 import argparse
 from pathlib import Path
 import cv2
-import numpy as np
 import pandas as pd
 
 from configs.params import SH17_DIR, PROCESSED_DIR, RESULTS_DIR
@@ -25,7 +24,7 @@ def run_training_pipeline():
 
     all_metrics = []
 
-    for task in ["helmet", "mask"]:
+    for task in ["helmet", "vest", "mask"]:
         print(f"\n==========================================")
         print(f"GÖREV BAŞLIYOR: {task.upper()} (%80 Train / %20 Val-Test)")
         print(f"==========================================")
@@ -34,7 +33,7 @@ def run_training_pipeline():
         X_test, y_test = loader.extract_binary_task_patches("val_files.txt", task=task)
 
         print(f"Eğitim Örnek Sayısı: {len(X_train)} | Test Örnek Sayısı: {len(X_test)}")
-        print(f"Elenen Küçük Kutu (<24px) Sayısı: {loader.discarded_small_boxes}")
+        print(f"Elenen Küçük Kutu Sayısı: {loader.discarded_small_boxes}")
 
         # 1. HSV ve Kontur Öznitelik İstatistikleri (Ortalama, Std, Korelasyon)
         df_hsv = build_hsv_contour_dataframe(X_train, y_train)
@@ -55,24 +54,23 @@ def run_training_pipeline():
         df_no_aug = train_and_evaluate_models(X_train, y_train, X_test, y_test, task_name=f"{task}_no_aug")
         all_metrics.append(df_no_aug)
 
-        # 3. Veri Çoğaltma (Augmentation) Sonrası Eğitim ve Kıyaslama (Ana Model Kaydı)
+        # 3. Veri Çoğaltma (Augmentation) Sonrası Eğitim ve Kıyaslama
         print(f"\n--- {task.upper()} Veri Çoğaltma SONRASI Model Kıyaslaması ---")
         X_train_aug, y_train_aug = augment_training_patches(X_train, y_train)
         df_aug = train_and_evaluate_models(X_train_aug, y_train_aug, X_test, y_test, task_name=task)
         all_metrics.append(df_aug)
 
-        # 4. Haar Cascade Karşılaştırması (Maske/Yüz görevi üzerinde)
+        # 4. Haar Cascade Karşılaştırması
         if task == "mask":
             haar_res = haar.evaluate_haar_on_patches(X_test, y_test)
             all_metrics.append(pd.DataFrame([haar_res]))
 
-    # Tüm sınıflandırma sonuçlarını tek tabloda kaydet
     final_metrics_df = pd.concat(all_metrics, ignore_index=True)
     final_metrics_df.to_csv(RESULTS_DIR / "model_comparison_metrics.csv", index=False)
     print("\n=== TÜM ALGORİTMALARIN KARŞILAŞTIRMA TABLOSU ===")
     print(final_metrics_df.to_string(index=False))
 
-    # 5. Alet Kullanımı ve Potansiyel Tehlike Analizi Tablosu ve Korelasyonu
+    # 5. Alet Kullanımı ve Potansiyel Tehlike Analizi
     print("\n=== ALET KULLANIMI VE POTANSİYEL TEHLİKE ANALİZİ ÇIKARILIYOR ===")
     df_hazard = build_sh17_hazard_dataset(loader, split_file="train_files.txt", max_images=600)
     df_hazard.to_csv(PROCESSED_DIR / "tool_hazard_features.csv", index=False)
@@ -85,10 +83,6 @@ def run_training_pipeline():
 
 
 def run_single_image_inference(image_path: str):
-    """
-    13.1 GB VERİ SETİ OLMADAN ÇALIŞAN TEK FOTOĞRAF ANALİZ MODU:
-    Eğitilmiş modelleri ('models/*.joblib') kullanarak fotoğrafı analiz eder.
-    """
     img = cv2.imread(image_path)
     if img is None:
         raise FileNotFoundError(f"Görsel okunamadı: {image_path}")
@@ -100,9 +94,11 @@ def run_single_image_inference(image_path: str):
     for roi in rois:
         hx1, hy1, hx2, hy2 = roi["head_helmet_box"]
         fx1, fy1, fx2, fy2 = roi["face_box"]
+        vx1, vy1, vx2, vy2 = roi["torso_vest_box"]
 
         head_crop = img[hy1:hy2, hx1:hx2]
         face_crop = img[fy1:fy2, fx1:fx2]
+        vest_crop = img[vy1:vy2, vx1:vx2]
 
         if head_crop.size > 0:
             h_pred, h_prob = predict_single_patch(head_crop, task_name="helmet")
@@ -117,6 +113,13 @@ def run_single_image_inference(image_path: str):
             m_label = f"Maske: {'VAR' if m_pred == 1 else 'YOK'} ({m_prob:.2f})"
             cv2.rectangle(output, (fx1, fy1), (fx2, fy2), m_color, 2)
             cv2.putText(output, m_label, (fx1, min(img.shape[0] - 10, fy2 + 20)), cv2.FONT_HERSHEY_SIMPLEX, 0.55, m_color, 2)
+
+        if vest_crop.size > 0:
+            v_pred, v_prob = predict_single_patch(vest_crop, task_name="vest")
+            v_color = (0, 255, 0) if v_pred == 1 else (0, 0, 255)
+            v_label = f"Yelek: {'VAR' if v_pred == 1 else 'YOK'} ({v_prob:.2f})"
+            cv2.rectangle(output, (vx1, vy1), (vx2, vy2), v_color, 2)
+            cv2.putText(output, v_label, (vx1, min(img.shape[0] - 10, vy2 + 20)), cv2.FONT_HERSHEY_SIMPLEX, 0.55, v_color, 2)
 
     out_path = RESULTS_DIR / f"analyzed_{Path(image_path).name}"
     cv2.imwrite(str(out_path), output)

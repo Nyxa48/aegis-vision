@@ -28,15 +28,19 @@ SH17_CLASSES = {
     16: "safety-suit"
 }
 
-# Ters arama (isimden ID'ye)
 CLASS_NAME_TO_ID = {v: k for k, v in SH17_CLASSES.items()}
 
 # 3. ÖN İŞLEME VE FİLTRELEME PARAMETRELERİ
-MIN_BOX_SIZE = 24          # 24x24 pikselden küçük kutular (uç değer/gürültü) elenir
-PATCH_SIZE = (64, 64)      # HOG ve HSV/Kontur için standart kırpma boyutu
-OVERLAP_IOU_THRESH = 0.15  # Kafa üzerinde baret / yüz üzerinde maske eşleşme eşiği
+MIN_BOX_SIZE = 24
+TASK_MIN_BOX_SIZE = {
+    "helmet": 24,
+    "vest": 24,
+    "mask": 12  # Küçük maske kutularının elenmesini önler
+}
+PATCH_SIZE = (64, 64)
+OVERLAP_IOU_THRESH = 0.12
 RANDOM_SEED = 42
-MAX_SAMPLES_PER_CLASS = 1200  # Klasik ML'de sınıf dengesini korumak için üst sınır
+MAX_SAMPLES_PER_CLASS = 1200
 
 # 4. HSV RENK MASKELEME ARALIKLARI (OpenCV: H: 0-179, S: 0-255, V: 0-255)
 PPE_HSV_RANGES = {
