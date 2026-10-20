@@ -82,3 +82,32 @@ Modelleri baştan eğitmek isterseniz Kaggle üzerinden **SH17 Dataset for PPE D
 * `src/visualizer.py` : Sunum için 6 detaylı grafik ve görsel kanıt üretici
 * `demo_showcase.py` : Jüri sunumu için interaktif canlı analiz kontrol paneli
 * `main_pipeline.py` : Eğitim (`--mode train`) ve Tekil Tahmin (`--mode predict`) komuta merkezi
+
+---
+
+## 5. Geliştirme Sürecinde Karşılaşılan Mühendislik Problemleri ve Çözümlerimiz
+
+Proje geliştirilirken ezbere hazır paket kullanmak yerine karşılaşılan teknik darboğazlar kök neden analiziyle çözülmüştür:
+
+1. **Çoklu Çalışma Ortamı ve Terminoloji Genellemesi (İnşaat, Atölye, Üretim, Laboratuvar):**
+   * **Problem:** SH17 veri seti yalnızca inşaat şantiyelerini değil; laboratuvar, temiz oda, metal/ahşap atölyesi ve üretim bantlarını da içermektedir. Laboratuvarda önlük ve gözlükle çalışan bir uzmanda "inşaat bareti" aramak yanlış tehlike alarmlarına yol açmıştır.
+   * **Çözüm:** Tekil ekipman isimleri yerine **3 Anatomik Koruma Bölgesi** tanımlanmıştır:
+     1. **Baş ve İşitme Koruması:** Baret (`helmet`), Koruyucu Kulaklık (`ear-mufs`) vs Korumasız Baş (`head`).
+     2. **Gövde Koruması:** Reflektörlü Yelek (`safety-vest`), Endüstriyel Tulum (`safety-suit`), Laboratuvar Önlüğü (`medical-suit`) vs Korumasız Gövde.
+     3. **Yüz, Göz ve Solunum Koruması:** Maske (`face-mask-medical`), Yüz Siperliği (`face-guard`), Koruyucu Gözlük (`glasses`) vs Korumasız Yüz (`face`).
+
+2. **Kafası Dönük, Arkası Dönük veya Kadraj Dışı Çalışanlarda Yanlış Tahmin (`BELİRSİZ` Statüsü):**
+   * **Problem:** İkili (0/1) sınıflandırıcılar, çalışanın sırtı kameraya dönük olduğunda veya başı fotoğraf kadrajının dışında kaldığında zorunlu olarak `VAR (1)` veya `YOK (0)` tahmini üretmeye çalışarak hatalı sonuç vermiştir.
+   * **Çözüm:** Sisteme 3. bir karar durumu olarak **`BELİRSİZ (-1)`** statüsü eklenmiştir. Çalışanın yüzü/başı görünmüyorsa, görüntü ters ışıkta silüet halindeyse (`HSV Value < 0.14`) veya SVM olasılık skoru kararsız sınır bölgesindeyse (`%38 - %62`), sistem bölgeyi kehribar sarısı renkle `BELİRSİZ` olarak işaretler ve yanlış tehlike alarmı üretmez.
+
+3. **SH17 YOLO (`.txt`) ve Pascal VOC (`.xml`) Sınıf İndeksi Kayması:**
+   * **Problem:** Veri setinin makalesindeki sınıf tablosu sırası ile YOLO `.txt` dosyalarındaki alfabetik sınıf ID'lerinin (`1: ear`, `7: tools`, `11: head`, `12: helmet`, `13: medical-suit`) farklı olması nedeniyle ilk denemede baş yerine kulak (`ear`), alet yerine önlük (`medical-suit`) kırpılmıştır.
+   * **Çözüm:** `data_loader.py` içinde metin tabanlı `.xml` etiketleri önceliklendirilmiş ve alfabetik sınıf haritası doğrulanmıştır.
+
+4. **Yüksek Boyutlu Öznitelik Uzayında `k-NN` vs `SVM` (Boyutun Laneti):**
+   * **Problem:** `1.764` boyutlu HOG vektörü ve `9` boyutlu HSV/Kontur vektörünün birleşiminden oluşan `1.773` boyutlu uzayda `k-NN (k=5)` algoritması `%94.5` Precision vermesine rağmen Recall değeri `%48.5`'e düşmüştür.
+   * **Çözüm:** Yüksek boyutta Öklid mesafesinin bozulması (Curse of Dimensionality) nedeniyle `StandardScaler` ve `GridSearchCV` ile optimize edilen **RBF Kernel SVM ($C=10$)** tercih edilmiş ve Recall `%92` seviyesine çıkarılmıştır.
+
+5. **Yüksek Çözünürlüklü Görüntülerde Kutu ve Etiket Kaybı:**
+   * **Problem:** `4000x3000` çözünürlüklü ham fotoğraflar üzerine çizilen `2px` kutular, arayüzde `840x660` boyutuna küçültüldüğünde interpolasyon nedeniyle silinmiş ve okunmaz hale gelmiştir.
+   * **Çözüm:** Çizim işlemi görüntü ekran çözünürlüğüne ölçeklendikten sonra uygulanmış; yarı saydam bölge dolgusu, L-köşe çerçeveleri ve merkez hedef işaretleyicileri eklenmiştir.
