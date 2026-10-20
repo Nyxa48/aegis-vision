@@ -7,25 +7,25 @@ SH17_DIR = ROOT_DIR / "data" / "raw" / "sh17"
 PROCESSED_DIR = ROOT_DIR / "data" / "processed"
 RESULTS_DIR = ROOT_DIR / "results"
 
-# 2. SH17 ORİJİNAL SINIF HARİTASI (17 Sınıf)
+# 2. SH17 DOĞRULANMIŞ YOLO (.txt) SINIF HARİTASI (0: person + 1-16 Alfabetik Sıra)
 SH17_CLASSES = {
     0: "person",
-    1: "head",
-    2: "face",
-    3: "glasses",
-    4: "face-mask-medical",
-    5: "face-guard",
-    6: "ear",
-    7: "earmuffs",
-    8: "hands",
+    1: "ear",
+    2: "ear-mufs",
+    3: "face",
+    4: "face-guard",
+    5: "face-mask-medical",
+    6: "foot",
+    7: "tools",
+    8: "glasses",
     9: "gloves",
-    10: "foot",
-    11: "shoes",
-    12: "safety-vest",
-    13: "tools",
-    14: "helmet",
-    15: "medical-suit",
-    16: "safety-suit"
+    10: "hands",
+    11: "head",
+    12: "helmet",
+    13: "medical-suit",
+    14: "shoes",
+    15: "safety-suit",
+    16: "safety-vest"
 }
 
 CLASS_NAME_TO_ID = {v: k for k, v in SH17_CLASSES.items()}
@@ -33,23 +33,23 @@ CLASS_NAME_TO_ID = {v: k for k, v in SH17_CLASSES.items()}
 # 3. ÖN İŞLEME VE FİLTRELEME PARAMETRELERİ
 MIN_BOX_SIZE = 24
 TASK_MIN_BOX_SIZE = {
-    "helmet": 24,
-    "vest": 24,
-    "mask": 12  # Küçük maske kutularının elenmesini önler
+    "helmet": 22,  # Baş ve İşitme Koruması (helmet, ear-mufs vs head)
+    "vest": 24,    # Gövde Koruması (safety-vest, safety-suit, medical-suit vs person torso)
+    "mask": 14     # Yüz, Göz ve Solunum Koruması (face-mask, face-guard, glasses vs face)
 }
 PATCH_SIZE = (64, 64)
 OVERLAP_IOU_THRESH = 0.12
 RANDOM_SEED = 42
 MAX_SAMPLES_PER_CLASS = 1200
 
-# 4. HSV RENK MASKELEME ARALIKLARI (OpenCV: H: 0-179, S: 0-255, V: 0-255)
+# 4. HSV RENK MASKELEME ARALIKLARI (Sarı/Yeşil, Turuncu, Kırmızı, Mavi, Beyaz Önlük/Baret)
 PPE_HSV_RANGES = {
-    "yellow_green": (np.array([20, 90, 90]), np.array([45, 255, 255])),
-    "orange":       (np.array([8, 110, 100]), np.array([19, 255, 255])),
-    "red_low":      (np.array([0, 110, 90]), np.array([8, 255, 255])),
-    "red_high":     (np.array([165, 110, 90]), np.array([179, 255, 255])),
-    "blue":         (np.array([95, 90, 80]), np.array([135, 255, 255])),
-    "white":        (np.array([0, 0, 195]), np.array([179, 45, 255]))
+    "yellow_green": (np.array([20, 85, 85]), np.array([45, 255, 255])),
+    "orange":       (np.array([8, 100, 95]), np.array([19, 255, 255])),
+    "red_low":      (np.array([0, 100, 85]), np.array([8, 255, 255])),
+    "red_high":     (np.array([165, 100, 85]), np.array([179, 255, 255])),
+    "blue":         (np.array([95, 80, 75]), np.array([135, 255, 255])),
+    "white":        (np.array([0, 0, 190]), np.array([179, 48, 255]))
 }
 
 # 5. HOG ÖZNİTELİK ÇIKARIM PARAMETRELERİ

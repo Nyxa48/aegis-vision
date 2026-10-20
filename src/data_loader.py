@@ -75,8 +75,11 @@ def box_overlap_ratio(inner_box: Tuple[int, int, int, int], outer_box: Tuple[int
 
 class SH17DataLoader:
     """
-    SH17 veri setini okurken sınıf kaymasını önlemek için önce metin tabanlı
-    Pascal VOC (.xml) etiketlerini okur ve YOLO (.txt) ID haritasını otomatik doğrular.
+    SH17 veri setini çok ortamlı (İnşaat, Atölye, Üretim, Laboratuvar)
+    3 Bölgesel KKD görevine göre okur:
+    1) helmet : Baş Koruması (helmet, ear-mufs vs korumasız head)
+    2) vest   : Gövde Koruması (safety-vest, safety-suit, medical-suit vs korumasız gövde)
+    3) mask   : Yüz/Göz Koruması (face-mask-medical, face-guard, glasses vs korumasız face)
     """
 
     def __init__(self, sh17_root: Path):
@@ -87,84 +90,6 @@ class SH17DataLoader:
 
         self.corrupted_files: List[str] = []
         self.discarded_small_boxes: int = 0
-        self.verified_id_map: Dict[int, str] = self._build_verified_id_map()
-
-    def _build_verified_id_map(self) -> Dict[int, str]:
-        """
-        Veri seti klasöründe classes.txt veya yaml varsa okur; yoksa XML ve TXT
-        kutularını eşleştirerek gerçek YOLO ID -> Sınıf İsmi tablosunu çıkarır.
-        """
-        id_map = dict(SH17_CLASSES)
-
-        # 1. classes.txt kontrolü
-        for candidate in [self.root / "classes.txt", self.yolo_dir / "classes.txt"]:
-            if candidate.exists():
-                with open(candidate, "r", encoding="utf-8") as f:
-                    lines = [line.strip().lower() for line in f if line.strip()]
-                if len(lines) >= 15:
-                    return {i: name for i, name in enumerate(lines)}
-
-        # 2. XML ve TXT kutu koordinatlarını eşleştirerek gerçek ID'leri bul
-        if self.voc_dir.exists() and self.yolo_dir.exists():
-            xml_samples = sorted(self.voc_dir.glob("*.xml"))[:150]
-            discovered: Dict[int, str] = {}
-            for xml_path in xml_samples:
-                txt_path = self.yolo_dir / f"{xml_path.stem}.txt"
-                if not txt_path.exists():
-                    continue
-                try:
-                    tree = ET.parse(xml_path)
-                    root = tree.getroot()
-                    size_node = root.find("size")
-                    if size_node is None:
-                        continue
-                    w = float(size_node.findtext("width", "0"))
-                    h = float(size_node.findtext("height", "0"))
-                    if w <= 0 or h <= 0:
-                        continue
-
-                    xml_objs = []
-                    for obj in root.findall("object"):
-                        cname = obj.findtext("name", "").strip().lower()
-                        b = obj.find("bndbox")
-                        if b is not None:
-                            box = (
-                                float(b.findtext("xmin", "0")),
-                                float(b.findtext("ymin", "0")),
-                                float(b.findtext("xmax", "0")),
-                                float(b.findtext("ymax", "0"))
-                            )
-                            xml_objs.append((cname, box))
-
-                    with open(txt_path, "r", encoding="utf-8") as f:
-                        for line in f:
-                            parts = line.strip().split()
-                            if len(parts) < 5:
-                                continue
-                            cid = int(parts[0])
-                            if cid in discovered:
-                                continue
-                            xc, yc, bw, bh = map(float, parts[1:5])
-                            t_box = (
-                                (xc - bw / 2.0) * w,
-                                (yc - bh / 2.0) * h,
-                                (xc + bw / 2.0) * w,
-                                (yc + bh / 2.0) * h
-                            )
-                            for cname, x_box in xml_objs:
-                                if compute_iou(
-                                    (int(t_box[0]), int(t_box[1]), int(t_box[2]), int(t_box[3])),
-                                    (int(x_box[0]), int(x_box[1]), int(x_box[2]), int(x_box[3]))
-                                ) > 0.85:
-                                    discovered[cid] = cname
-                                    break
-                except Exception:
-                    continue
-
-            if discovered:
-                id_map.update(discovered)
-
-        return id_map
 
     def _find_image_path(self, stem: str) -> Optional[Path]:
         for ext in (".jpg", ".jpeg", ".png", ".JPG", ".PNG"):
@@ -176,10 +101,6 @@ class SH17DataLoader:
     def _parse_annotations(
         self, stem: str, img_w: int, img_h: int, min_box_size: int = MIN_BOX_SIZE
     ) -> List[BoxAnnotation]:
-        """
-        Önce kesin metin etiketli Pascal VOC (.xml) dosyasını okur;
-        yoksa doğrulanmış ID haritasıyla YOLO (.txt) dosyasını okur.
-        """
         boxes: List[BoxAnnotation] = []
         xml_path = self.voc_dir / f"{stem}.xml"
         txt_path = self.yolo_dir / f"{stem}.txt"
@@ -235,7 +156,7 @@ class SH17DataLoader:
                         self.discarded_small_boxes += 1
                         continue
 
-                    cname = self.verified_id_map.get(cid, f"class_{cid}")
+                    cname = SH17_CLASSES.get(cid, f"class_{cid}")
                     boxes.append(
                         BoxAnnotation(
                             class_id=cid,
@@ -266,12 +187,15 @@ class SH17DataLoader:
 
         if task == "helmet":
             pos_classes = {"helmet"}
+            protecting_classes = {"helmet", "ear-mufs"}
             base_cls = "head"
         elif task == "vest":
-            pos_classes = {"safety-vest"}
+            pos_classes = {"safety-vest", "safety-suit", "medical-suit"}
+            protecting_classes = {"safety-vest", "safety-suit", "medical-suit"}
             base_cls = "person"
         elif task == "mask":
             pos_classes = {"face-mask-medical", "face-guard"}
+            protecting_classes = {"face-mask-medical", "face-guard", "glasses"}
             base_cls = "face"
         else:
             raise ValueError("task parametresi 'helmet', 'vest' veya 'mask' olmalıdır.")
@@ -291,6 +215,7 @@ class SH17DataLoader:
             boxes = self._parse_annotations(stem, w, h, min_box_size=min_sz)
 
             pos_boxes = [b.coords for b in boxes if b.class_name in pos_classes]
+            prot_boxes = [b.coords for b in boxes if b.class_name in protecting_classes]
             base_boxes = [b.coords for b in boxes if b.class_name == base_cls]
 
             for pb in pos_boxes:
@@ -309,16 +234,16 @@ class SH17DataLoader:
 
             for bb in base_boxes:
                 has_equipment = any(
-                    compute_iou(bb, pb) > OVERLAP_IOU_THRESH or box_overlap_ratio(pb, bb) > 0.30
-                    for pb in pos_boxes
+                    compute_iou(bb, pb) > OVERLAP_IOU_THRESH or box_overlap_ratio(pb, bb) > 0.28
+                    for pb in prot_boxes
                 )
                 if not has_equipment:
                     if task == "vest":
                         bw, bh = bb[2] - bb[0], bb[3] - bb[1]
-                        tx1 = max(0, int(bb[0] + 0.15 * bw))
-                        ty1 = max(0, int(bb[1] + 0.22 * bh))
-                        tx2 = min(w, int(bb[2] - 0.15 * bw))
-                        ty2 = min(h, int(bb[1] + 0.68 * bh))
+                        tx1 = max(0, int(bb[0] + 0.18 * bw))
+                        ty1 = max(0, int(bb[1] + 0.24 * bh))
+                        tx2 = min(w, int(bb[2] - 0.18 * bw))
+                        ty2 = min(h, int(bb[1] + 0.65 * bh))
                         crop = img[ty1:ty2, tx1:tx2]
                     else:
                         crop = img[bb[1]:bb[3], bb[0]:bb[2]]
