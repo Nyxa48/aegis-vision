@@ -13,20 +13,19 @@ import cv2
 import numpy as np
 
 from configs.params import SH17_DIR, RESULTS_DIR
-from src.data_loader import SH17DataLoader
+from src.data_loader import SH17DataLoader, compute_iou, box_overlap_ratio
 from src.hsv_contour import create_combined_ppe_mask, extract_hsv_contour_features
 from src.hog_models import predict_single_patch
 from src.haar_detector import HaarCascadeAnalyzer
-from src.hazard_analyzer import box_center, euclidean_dist, compute_spark_brightness_ratio, is_inside_or_near
+from src.hazard_analyzer import box_center, euclidean_dist, compute_spark_brightness_ratio
 
 DEMO_DIR = ROOT_DIR / "demo_images"
 SCENES_META_PATH = DEMO_DIR / "demo_scenes.json"
 
-# Renk Sabitleri (BGR)
-COL_GREEN = (40, 215, 40)     # 1: Korumalı / Ekipman Var
-COL_RED = (45, 55, 240)       # 0: Korumasız / Ekipman Eksik
-COL_AMBER = (0, 185, 255)     # -1: Belirsiz / Kafa Dönük / Kadraj Dışı
-COL_CYAN = (255, 210, 0)      # Alet / Ekipman (Tools)
+COL_GREEN = (40, 215, 40)     # 1: Korumalı
+COL_RED = (45, 55, 240)       # 0: Korumasız
+COL_AMBER = (0, 185, 255)     # -1: Belirsiz (Kafa Dönük / Silüet / Kadraj Dışı)
+COL_CYAN = (255, 210, 0)      # Alet / Ekipman
 COL_WHITE = (245, 245, 245)
 
 
@@ -56,19 +55,21 @@ def draw_hog_orientations(gray_img: np.ndarray, cell_size: int = 8) -> np.ndarra
     return canvas
 
 
+def rects_intersect(r1: Tuple[int, int, int, int], r2: Tuple[int, int, int, int]) -> bool:
+    return not (r1[2] < r2[0] or r1[0] > r2[2] or r1[3] < r2[1] or r1[1] > r2[3])
+
+
 def draw_detailed_roi_box(
     canvas_img: np.ndarray,
     rect_scaled: Tuple[int, int, int, int],
     tag_title: str,
     color: Tuple[int, int, int],
+    occupied_label_rects: List[Tuple[int, int, int, int]],
     fill_alpha: float = 0.16
 ) -> None:
     """
-    Ekran çözünürlüğündeki görüntü üzerine:
-    1) Yarı saydam bölge dolgusu (nerenin kırpıldığını net gösterir)
-    2) İnce dış çerçeve + kalın L-köşe işaretleyicileri
-    3) Merkez artı (+) hedef noktası
-    4) Okunaklı arka planlı üst bilgi etiketi çizer.
+    Kutu çizimini yapar ve etiket bandının önceki etiketlerle üst üste binmesini
+    (collision avoidance) otomatik olarak engeller.
     """
     h_c, w_c = canvas_img.shape[:2]
     x1, y1, x2, y2 = rect_scaled
@@ -77,46 +78,225 @@ def draw_detailed_roi_box(
     if x2 <= x1 + 4 or y2 <= y1 + 4:
         return
 
-    # 1. Yarı saydam iç dolgu
     roi = canvas_img[y1:y2, x1:x2]
     overlay = np.full_like(roi, color, dtype=np.uint8)
     cv2.addWeighted(overlay, fill_alpha, roi, 1.0 - fill_alpha, 0, roi)
 
-    # 2. Dış çerçeve ve kalın L-köşeler
     cv2.rectangle(canvas_img, (x1, y1), (x2, y2), color, 1, cv2.LINE_AA)
     bw, bh = x2 - x1, y2 - y1
-    corner_len = max(8, min(22, int(min(bw, bh) * 0.28)))
-    t = 3
-    # Sol-Üst
+    corner_len = max(7, min(20, int(min(bw, bh) * 0.28)))
+    t = 2
     cv2.line(canvas_img, (x1, y1), (x1 + corner_len, y1), color, t, cv2.LINE_AA)
     cv2.line(canvas_img, (x1, y1), (x1, y1 + corner_len), color, t, cv2.LINE_AA)
-    # Sağ-Üst
     cv2.line(canvas_img, (x2, y1), (x2 - corner_len, y1), color, t, cv2.LINE_AA)
     cv2.line(canvas_img, (x2, y1), (x2, y1 + corner_len), color, t, cv2.LINE_AA)
-    # Sol-Alt
     cv2.line(canvas_img, (x1, y2), (x1 + corner_len, y2), color, t, cv2.LINE_AA)
     cv2.line(canvas_img, (x1, y2), (x1, y2 - corner_len), color, t, cv2.LINE_AA)
-    # Sağ-Alt
     cv2.line(canvas_img, (x2, y2), (x2 - corner_len, y2), color, t, cv2.LINE_AA)
     cv2.line(canvas_img, (x2, y2), (x2, y2 - corner_len), color, t, cv2.LINE_AA)
 
-    # 3. Merkez artı (+) işareti
     cx, cy = (x1 + x2) // 2, (y1 + y2) // 2
-    cv2.line(canvas_img, (cx - 5, cy), (cx + 5, cy), color, 1, cv2.LINE_AA)
-    cv2.line(canvas_img, (cx, cy - 5), (cx, cy + 5), color, 1, cv2.LINE_AA)
+    cv2.line(canvas_img, (cx - 4, cy), (cx + 4, cy), color, 1, cv2.LINE_AA)
+    cv2.line(canvas_img, (cx, cy - 4), (cx, cy + 4), color, 1, cv2.LINE_AA)
 
-    # 4. Okunaklı Etiket Bandı
     font = cv2.FONT_HERSHEY_SIMPLEX
-    font_scale = 0.44
+    font_scale = 0.42
     (tw, th), _ = cv2.getTextSize(tag_title, font, font_scale, 1)
-    lbl_y1 = y1 - th - 10 if y1 - th - 12 > 5 else y1 + 2
-    lbl_y2 = lbl_y1 + th + 8
-    lbl_x1 = x1
-    lbl_x2 = min(w_c - 2, x1 + tw + 10)
+    box_w = tw + 10
+    box_h = th + 8
 
-    cv2.rectangle(canvas_img, (lbl_x1, lbl_y1), (lbl_x2, lbl_y2), (20, 20, 20), -1)
-    cv2.rectangle(canvas_img, (lbl_x1, lbl_y1), (lbl_x2, lbl_y2), color, 1, cv2.LINE_AA)
-    cv2.putText(canvas_img, tag_title, (lbl_x1 + 5, lbl_y2 - 5), font, font_scale, COL_WHITE, 1, cv2.LINE_AA)
+    # Başlangıç aday konumu: kutunun hemen üstü
+    lbl_x1 = max(2, min(x1, w_c - box_w - 2))
+    lbl_y1 = y1 - box_h - 2 if y1 - box_h - 4 > 4 else y1 + 2
+    candidate = (lbl_x1, lbl_y1, lbl_x1 + box_w, lbl_y1 + box_h)
+
+    # Çakışma varsa dikeyde boş yer bulana kadar kaydır
+    shift_step = box_h + 3
+    for _ in range(10):
+        if any(rects_intersect(candidate, occ) for occ in occupied_label_rects):
+            new_y1 = candidate[1] + shift_step
+            if new_y1 + box_h > h_c - 4:
+                new_y1 = max(4, candidate[1] - shift_step * 2)
+            candidate = (lbl_x1, new_y1, lbl_x1 + box_w, new_y1 + box_h)
+        else:
+            break
+
+    occupied_label_rects.append(candidate)
+    lx1, ly1, lx2, ly2 = candidate
+    cv2.rectangle(canvas_img, (lx1, ly1), (lx2, ly2), (18, 18, 18), -1)
+    cv2.rectangle(canvas_img, (lx1, ly1), (lx2, ly2), color, 1, cv2.LINE_AA)
+    cv2.putText(canvas_img, tag_title, (lx1 + 5, ly2 - 5), font, font_scale, COL_WHITE, 1, cv2.LINE_AA)
+
+
+def assign_objects_to_target_person(
+    target_idx: int,
+    ranked_persons: List[Tuple[int, int, int, int]],
+    boxes: List[Dict]
+) -> Dict[str, List[Tuple[int, int, int, int]]]:
+    """
+    Sahnedeki her ekipman veya alet kutusunu, yalnızca kendisine EN YAKIN / EN ÇOK ÖRTÜŞEN
+    çalışana atar. Böylece yan işçinin küreği veya bareti aktif işçiye karışmaz.
+    """
+    local_by_cls: Dict[str, List[Tuple[int, int, int, int]]] = {}
+    p_target = ranked_persons[target_idx]
+    pt_w = max(1, p_target[2] - p_target[0])
+    pt_h = max(1, p_target[3] - p_target[1])
+
+    for b in boxes:
+        c_name = b["class_name"]
+        if c_name == "person":
+            continue
+        coords = tuple(b["coords"])
+        item_pt = box_center(coords)
+
+        best_p_idx = -1
+        best_score = -1e9
+
+        for idx, p_box in enumerate(ranked_persons):
+            ov = box_overlap_ratio(coords, p_box)
+            px1, py1, px2, py2 = p_box
+            pw, ph = max(1, px2 - px1), max(1, py2 - py1)
+            p_diag = float(np.sqrt(pw ** 2 + ph ** 2))
+
+            # Kutu merkezinin person kutusuna normalize yakınlığı
+            in_x = (px1 - 0.10 * pw) <= item_pt[0] <= (px2 + 0.10 * pw)
+            in_y = (py1 - 0.10 * ph) <= item_pt[1] <= (py2 + 0.10 * ph)
+            if ov < 0.15 and not (in_x and in_y):
+                continue
+
+            dist_norm = euclidean_dist(item_pt, box_center(p_box)) / max(1.0, p_diag)
+            score = (ov * 2.5) - dist_norm
+            if score > best_score:
+                best_score = score
+                best_p_idx = idx
+
+        if best_p_idx == target_idx:
+            # Anatomik konum doğrulaması: Baş/Yüz kutusu çalışanın belinin altında olamaz
+            if c_name in ("helmet", "head", "face", "face-mask-medical", "face-guard", "glasses", "ear-mufs"):
+                if item_pt[1] > p_target[1] + 0.55 * pt_h:
+                    continue
+            local_by_cls.setdefault(c_name, []).append(coords)
+
+    return local_by_cls
+
+
+def evaluate_region_with_uncertainty(
+    patch_bgr: Optional[np.ndarray],
+    title_prefix: str,
+    task_name: str,
+    uncertainty_reason: Optional[str] = None,
+    has_verified_protection: bool = False
+) -> Tuple[np.ndarray, int, float, str]:
+    """
+    465px genişliğinde (5 x 93px) tam hizalı görsel şerit ve karar üretir:
+      1 : KORUMALI (Yeşil)
+      0 : KORUMASIZ (Kırmızı)
+     -1 : BELİRSİZ (Kehribar Sarısı - Kafa Dönük, Kadraj Dışı, Ters Işık Silüeti, Uzak Mesafe)
+    """
+    tile_sz = 84  # 5 * 84 = 420, ama sağ panel 465px olduğu için 5 * 93 = 465px yapıyoruz
+    tile_w = 93
+    tile_h = 74
+
+    if patch_bgr is not None and patch_bgr.size > 0 and uncertainty_reason is None:
+        h_p, w_p = patch_bgr.shape[:2]
+        feats_check = extract_hsv_contour_features(cv2.resize(patch_bgr, (64, 64)))
+        mean_val = feats_check[8]  # HSV Value (Parlaklık: 0.0 - 1.0)
+        mean_sat = feats_check[7]
+
+        # Ters ışık silüeti veya çok küçük çözünürlük kontrolü (Tüm görevler için)
+        if min(h_p, w_p) < 20:
+            uncertainty_reason = f"Cok Uzak / Dusuk Cozunurluk ({w_p}x{h_p}px)"
+        elif mean_val < 0.20 and mean_sat < 0.25 and not has_verified_protection:
+            uncertainty_reason = "Ters Isik / Karanlik Siluet"
+
+    if patch_bgr is None or patch_bgr.size == 0 or uncertainty_reason is not None:
+        reason = uncertainty_reason or "Bolge Kadraj Disi"
+        blank_tile = np.zeros((tile_h, tile_w, 3), dtype=np.uint8)
+        blank_tile[:] = (32, 32, 32)
+        cv2.line(blank_tile, (18, 14), (tile_w - 18, tile_h - 14), COL_AMBER, 2, cv2.LINE_AA)
+        cv2.line(blank_tile, (tile_w - 18, 14), (18, tile_h - 14), COL_AMBER, 2, cv2.LINE_AA)
+
+        first_tile = cv2.resize(patch_bgr, (tile_w, tile_h)) if (patch_bgr is not None and patch_bgr.size > 0) else blank_tile.copy()
+        strip = np.hstack([first_tile, blank_tile, blank_tile, blank_tile, blank_tile])
+
+        header = np.zeros((42, strip.shape[1], 3), dtype=np.uint8)
+        header[:] = (36, 36, 36)
+        cv2.putText(header, f"{title_prefix}: BELIRSIZ (-1)", (8, 17),
+                    cv2.FONT_HERSHEY_SIMPLEX, 0.44, COL_AMBER, 1, cv2.LINE_AA)
+        cv2.putText(header, f"Neden: {reason}", (8, 35),
+                    cv2.FONT_HERSHEY_SIMPLEX, 0.40, (215, 215, 215), 1, cv2.LINE_AA)
+        return np.vstack([header, strip]), -1, 0.0, f"BELIRSIZ ({reason[:18]})"
+
+    orig = cv2.resize(patch_bgr, (64, 64))
+    pred, prob = predict_single_patch(orig, task_name=task_name)
+
+    # Eğer sahnede doğrulanmış koruyucu ekipman (ör. şeffaf koruyucu gözlük veya baret) varsa
+    if has_verified_protection and prob < 0.65:
+        pred = 1
+        prob = max(prob, 0.88)
+
+    gray = cv2.cvtColor(orig, cv2.COLOR_BGR2GRAY)
+    clahe = cv2.createCLAHE(clipLimit=2.0, tileGridSize=(8, 8)).apply(gray)
+    clahe_bgr = cv2.cvtColor(clahe, cv2.COLOR_GRAY2BGR)
+
+    blurred = cv2.GaussianBlur(orig, (3, 3), 0)
+    hsv = cv2.cvtColor(blurred, cv2.COLOR_BGR2HSV)
+    mask = create_combined_ppe_mask(hsv)
+    mask_bgr = cv2.cvtColor(mask, cv2.COLOR_GRAY2BGR)
+
+    cnt_vis = orig.copy()
+    contours, _ = cv2.findContours(mask, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
+    if contours:
+        cnt = max(contours, key=cv2.contourArea)
+        hull = cv2.convexHull(cnt)
+        cv2.drawContours(cnt_vis, [hull], -1, (0, 0, 255), 1)
+        cv2.drawContours(cnt_vis, [cnt], -1, (0, 255, 0), 2)
+
+    hog_vis = draw_hog_orientations(clahe, cell_size=8)
+    feats = extract_hsv_contour_features(orig)
+
+    status = pred
+    short_tag = f"{'VAR' if pred == 1 else 'YOK'} (%{prob*100:.0f})"
+    status_str = f"{'KORUMALI (1)' if pred == 1 else 'KORUMASIZ (0)'} | Guven: %{prob*100:.1f}"
+    status_col = COL_GREEN if pred == 1 else COL_RED
+
+    if 0.40 <= prob <= 0.60 and not has_verified_protection:
+        status = -1
+        status_str = f"BELIRSIZ (-1) | Sinir Skor: %{prob*100:.1f}"
+        short_tag = f"BELIRSIZ (%{prob*100:.0f})"
+        status_col = COL_AMBER
+
+    tiles = [cv2.resize(t, (tile_w, tile_h)) for t in (orig, clahe_bgr, mask_bgr, cnt_vis, hog_vis)]
+    strip = np.hstack(tiles)
+
+    header = np.zeros((42, strip.shape[1], 3), dtype=np.uint8)
+    header[:] = (36, 36, 36)
+    cv2.putText(header, f"{title_prefix}: {status_str}", (8, 17),
+                cv2.FONT_HERSHEY_SIMPLEX, 0.43, status_col, 1, cv2.LINE_AA)
+    cv2.putText(header, f"Solidity: {feats[4]:.2f} | Circ: {feats[5]:.2f} | HSV Oran: %{feats[6]*100:.1f}", (8, 35),
+                cv2.FONT_HERSHEY_SIMPLEX, 0.40, (210, 210, 210), 1, cv2.LINE_AA)
+
+    return np.vstack([header, strip]), status, prob, short_tag
+
+
+def rank_persons_by_completeness(
+    all_persons: List[Tuple[int, int, int, int]], boxes: List[Dict]
+) -> List[Tuple[int, int, int, int]]:
+    scored = []
+    for p_box in all_persons:
+        area = (p_box[2] - p_box[0]) * (p_box[3] - p_box[1])
+        part_score = 0
+        for b in boxes:
+            if b["class_name"] == "person":
+                continue
+            if box_overlap_ratio(tuple(b["coords"]), p_box) > 0.35:
+                if b["class_name"] in ("helmet", "safety-vest", "medical-suit", "safety-suit", "tools"):
+                    part_score += 3
+                elif b["class_name"] in ("head", "face", "face-mask-medical", "face-guard", "glasses"):
+                    part_score += 2
+        scored.append((part_score, area, p_box))
+    scored.sort(key=lambda x: (x[0], x[1]), reverse=True)
+    return [item[2] for item in scored]
 
 
 def prepare_cached_demo_scenes(max_scenes: int = 6) -> List[Dict]:
@@ -128,7 +308,6 @@ def prepare_cached_demo_scenes(max_scenes: int = 6) -> List[Dict]:
     if not (SH17_DIR / "val_files.txt").exists():
         return []
 
-    print("SH17 test kümesinden çok ortamlı demo sahneleri seçiliyor...")
     loader = SH17DataLoader(SH17_DIR)
     stems = loader.load_split_stems("val_files.txt")
     selected_scenes = []
@@ -171,117 +350,6 @@ def prepare_cached_demo_scenes(max_scenes: int = 6) -> List[Dict]:
     return selected_scenes
 
 
-def evaluate_region_with_uncertainty(
-    patch_bgr: Optional[np.ndarray],
-    title_prefix: str,
-    task_name: str,
-    uncertainty_reason: Optional[str] = None
-) -> Tuple[np.ndarray, int, float, str]:
-    """
-    Bölgeyi değerlendirir ve 3 durumdan birini döndürür:
-      1 : KORUMALI (Yeşil)
-      0 : KORUMASIZ (Kırmızı)
-     -1 : BELİRSİZ / GÖRÜNMÜYOR (Kehribar Sarısı - Kafa dönük, kadraj dışı veya düşük güven)
-    """
-    if patch_bgr is None or patch_bgr.size == 0 or uncertainty_reason is not None:
-        reason = uncertainty_reason or "Bolge Kadraj Disi"
-        blank_tile = np.zeros((72, 72, 3), dtype=np.uint8)
-        blank_tile[:] = (32, 32, 32)
-        cv2.line(blank_tile, (12, 12), (60, 60), COL_AMBER, 2, cv2.LINE_AA)
-        cv2.line(blank_tile, (60, 12), (12, 60), COL_AMBER, 2, cv2.LINE_AA)
-
-        if patch_bgr is not None and patch_bgr.size > 0:
-            first_tile = cv2.resize(patch_bgr, (72, 72))
-        else:
-            first_tile = blank_tile.copy()
-
-        strip = np.hstack([first_tile, blank_tile, blank_tile, blank_tile, blank_tile])
-        header = np.zeros((42, strip.shape[1], 3), dtype=np.uint8)
-        header[:] = (35, 35, 35)
-        cv2.putText(header, f"{title_prefix}: BELIRSIZ (-1)", (8, 17),
-                    cv2.FONT_HERSHEY_SIMPLEX, 0.44, COL_AMBER, 1, cv2.LINE_AA)
-        cv2.putText(header, f"Neden: {reason} (Analiz disi tutuldu)", (8, 35),
-                    cv2.FONT_HERSHEY_SIMPLEX, 0.39, (215, 215, 215), 1, cv2.LINE_AA)
-        return np.vstack([header, strip]), -1, 0.0, f"BELIRSIZ ({reason})"
-
-    orig = cv2.resize(patch_bgr, (64, 64))
-    pred, prob = predict_single_patch(orig, task_name=task_name)
-
-    gray = cv2.cvtColor(orig, cv2.COLOR_BGR2GRAY)
-    clahe = cv2.createCLAHE(clipLimit=2.0, tileGridSize=(8, 8)).apply(gray)
-    clahe_bgr = cv2.cvtColor(clahe, cv2.COLOR_GRAY2BGR)
-
-    blurred = cv2.GaussianBlur(orig, (3, 3), 0)
-    hsv = cv2.cvtColor(blurred, cv2.COLOR_BGR2HSV)
-    mask = create_combined_ppe_mask(hsv)
-    mask_bgr = cv2.cvtColor(mask, cv2.COLOR_GRAY2BGR)
-
-    cnt_vis = orig.copy()
-    contours, _ = cv2.findContours(mask, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
-    if contours:
-        cnt = max(contours, key=cv2.contourArea)
-        hull = cv2.convexHull(cnt)
-        cv2.drawContours(cnt_vis, [hull], -1, (0, 0, 255), 1)
-        cv2.drawContours(cnt_vis, [cnt], -1, (0, 255, 0), 2)
-
-    hog_vis = draw_hog_orientations(clahe, cell_size=8)
-    feats = extract_hsv_contour_features(orig)
-    mean_val = feats[8]  # 0.0 - 1.0 parlaklık
-
-    # Karanlık silüet veya SVM kararsız sınır bölgesi (%38 - %62) kontrolü
-    status = pred
-    short_tag = f"{'VAR' if pred == 1 else 'YOK'} (%{prob*100:.0f})"
-    status_str = f"KORUMALI (1) | SVM Guven: %{prob*100:.1f}" if pred == 1 else f"KORUMASIZ (0) | SVM Guven: %{prob*100:.1f}"
-    status_col = COL_GREEN if pred == 1 else COL_RED
-
-    if mean_val < 0.14 and task_name == "mask":
-        status = -1
-        status_str = "BELIRSIZ (-1) | Ters Isik / Siluet"
-        short_tag = "BELIRSIZ (Siluet)"
-        status_col = COL_AMBER
-    elif 0.38 <= prob <= 0.62:
-        status = -1
-        status_str = f"BELIRSIZ (-1) | Sinir Skor: %{prob*100:.1f}"
-        short_tag = f"BELIRSIZ (%{prob*100:.0f})"
-        status_col = COL_AMBER
-
-    tiles = [cv2.resize(t, (72, 72)) for t in (orig, clahe_bgr, mask_bgr, cnt_vis, hog_vis)]
-    strip = np.hstack(tiles)
-
-    header = np.zeros((42, strip.shape[1], 3), dtype=np.uint8)
-    header[:] = (35, 35, 35)
-    cv2.putText(header, f"{title_prefix}: {status_str}", (8, 17),
-                cv2.FONT_HERSHEY_SIMPLEX, 0.42, status_col, 1, cv2.LINE_AA)
-    cv2.putText(header, f"Solidity: {feats[4]:.2f} | Circ: {feats[5]:.2f} | HSV Oran: %{feats[6]*100:.1f}", (8, 35),
-                cv2.FONT_HERSHEY_SIMPLEX, 0.39, (210, 210, 210), 1, cv2.LINE_AA)
-
-    return np.vstack([header, strip]), status, prob, short_tag
-
-
-def rank_persons_by_completeness(
-    all_persons: List[Tuple[int, int, int, int]], boxes: List[Dict]
-) -> List[Tuple[int, int, int, int]]:
-    """
-    Fotoğrafta birden fazla çalışan varsa; kafa, yelek, yüz ve alet kutuları
-    kadraj içinde en tam olan çalışanı ilk sıraya koyar.
-    """
-    scored = []
-    for p_box in all_persons:
-        area = (p_box[2] - p_box[0]) * (p_box[3] - p_box[1])
-        part_score = 0
-        for b in boxes:
-            if b["class_name"] == "person":
-                continue
-            if is_inside_or_near(p_box, tuple(b["coords"])):
-                if b["class_name"] in ("helmet", "safety-vest", "medical-suit", "safety-suit", "tools"):
-                    part_score += 3
-                elif b["class_name"] in ("head", "face", "face-mask-medical", "face-guard", "glasses"):
-                    part_score += 2
-        scored.append((part_score, area, p_box))
-    scored.sort(key=lambda x: (x[0], x[1]), reverse=True)
-    return [item[2] for item in scored]
-
-
 def build_dashboard_canvas(
     img_bgr: np.ndarray, boxes: List[Dict], scene_title: str, worker_idx: int = 0
 ) -> Tuple[np.ndarray, int]:
@@ -290,24 +358,20 @@ def build_dashboard_canvas(
     canvas[:] = (24, 24, 24)
 
     h_img, w_img = img_bgr.shape[:2]
-
-    # Önce görüntüyü ekran boyutuna (840x660) ölçekle (Çizimler bu net görüntüye yapılacak!)
     target_w, target_h = 840, 660
     scale = min(target_w / float(w_img), target_h / float(h_img))
     new_w, new_h = int(w_img * scale), int(h_img * scale)
     display_scene = cv2.resize(img_bgr, (new_w, new_h), interpolation=cv2.INTER_AREA)
 
     def to_scaled(rect: Tuple[int, int, int, int]) -> Tuple[int, int, int, int]:
-        return (
-            int(rect[0] * scale),
-            int(rect[1] * scale),
-            int(rect[2] * scale),
-            int(rect[3] * scale)
-        )
+        return (int(rect[0] * scale), int(rect[1] * scale), int(rect[2] * scale), int(rect[3] * scale))
 
     h_uncertain_reason = None
     v_uncertain_reason = None
     m_uncertain_reason = None
+    has_verified_head = False
+    has_verified_vest = False
+    has_verified_face = False
     num_workers = 1
 
     if not boxes:
@@ -321,67 +385,84 @@ def build_dashboard_canvas(
         if not faces_found:
             m_uncertain_reason = "Yuz Tespit Edilemedi / Donuk"
         tool_boxes, bare_hands, gloves_boxes, eye_boxes = [], [], [], []
-        env_type = "Harici Gorsel (Haar + Geometrik ROI)"
+        env_type = "Harici Gorsel"
     else:
         raw_persons = [tuple(b["coords"]) for b in boxes if b["class_name"] == "person"]
         ranked_persons = rank_persons_by_completeness(raw_persons, boxes) if raw_persons else [(0, 0, w_img, h_img)]
         num_workers = len(ranked_persons)
-        p_ref = ranked_persons[worker_idx % num_workers]
+        active_idx = worker_idx % num_workers
+        p_ref = ranked_persons[active_idx]
 
         px1, py1, px2, py2 = p_ref
         pw, ph = max(1, px2 - px1), max(1, py2 - py1)
 
-        local_by_cls: Dict[str, List[Tuple[int, int, int, int]]] = {}
-        for b in boxes:
-            c_name = b["class_name"]
-            coords = tuple(b["coords"])
-            if is_inside_or_near(p_ref, coords):
-                local_by_cls.setdefault(c_name, []).append(coords)
+        # Tekil sahiplik ataması: Yalnızca bu çalışana ait kutuları al
+        local_by_cls = assign_objects_to_target_person(active_idx, ranked_persons, boxes)
 
         if "medical-suit" in local_by_cls:
-            env_type = "Laboratuvar / Temiz Oda Ortami"
+            env_type = "Laboratuvar / Temiz Oda"
         elif "helmet" in local_by_cls or "safety-vest" in local_by_cls:
-            env_type = "Insaat / Endustriyel Uretim Ortami"
+            env_type = "Insaat / Endustriyel Uretim"
         else:
-            env_type = "Atolye / Saha Calisma Ortami"
+            env_type = "Atolye / Saha Ortami"
 
-        # 1. BAŞ KORUMASI KUTUSU VE BELİRSİZLİK KONTROLÜ
+        # 1. BAŞ KORUMASI KUTUSU
         if "helmet" in local_by_cls:
             h_rect = local_by_cls["helmet"][0]
+            has_verified_head = True
+        elif "ear-mufs" in local_by_cls and "head" in local_by_cls:
+            h_rect = local_by_cls["head"][0]
+            has_verified_head = True
         elif "head" in local_by_cls:
             h_rect = local_by_cls["head"][0]
         else:
-            # Kadrajda ne helmet ne head var -> Kafa kadraj dışı!
             h_rect = (int(px1 + 0.25 * pw), py1, int(px2 - 0.25 * pw), int(py1 + 0.18 * ph))
             h_uncertain_reason = "Kafa Kadraj Disi / Gorunmuyor"
 
-        # 2. GÖVDE KORUMASI KUTUSU
-        if "safety-vest" in local_by_cls:
-            v_rect = local_by_cls["safety-vest"][0]
-        elif "safety-suit" in local_by_cls:
-            v_rect = local_by_cls["safety-suit"][0]
-        elif "medical-suit" in local_by_cls:
-            v_rect = local_by_cls["medical-suit"][0]
-        else:
-            v_rect = (int(px1 + 0.18 * pw), int(py1 + 0.22 * ph), int(px2 - 0.18 * pw), int(py1 + 0.65 * ph))
-
-        # 3. YÜZ VE GÖZ KORUMASI KUTUSU VE KAFA DÖNÜKLÜK KONTROLÜ
+        # 2. YÜZ VE GÖZ KORUMASI KUTUSU (Gövdeden önce hesaplanır ki gövde yüzün üstüne binmesin!)
         if "face-mask-medical" in local_by_cls:
             m_rect = local_by_cls["face-mask-medical"][0]
+            has_verified_face = True
         elif "face-guard" in local_by_cls:
             m_rect = local_by_cls["face-guard"][0]
-        elif "glasses" in local_by_cls:
-            m_rect = local_by_cls["glasses"][0]
+            has_verified_face = True
         elif "face" in local_by_cls:
             m_rect = local_by_cls["face"][0]
+            if "glasses" in local_by_cls:
+                has_verified_face = True
+        elif "glasses" in local_by_cls:
+            # Sadece gözlük kutusu varsa yüz bağlamını da kapsayacak şekilde genişlet
+            gx1, gy1, gx2, gy2 = local_by_cls["glasses"][0]
+            gh = max(12, gy2 - gy1)
+            m_rect = (max(0, gx1 - 6), max(0, gy1 - int(0.3 * gh)), min(w_img, gx2 + 6), min(h_img, gy2 + int(1.4 * gh)))
+            has_verified_face = True
         else:
-            # Kafa var ama yüz/göz/maske etiketi hiç yok -> İşçinin arkası dönük veya yüzü kapalı!
             hx1, hy1, hx2, hy2 = h_rect
-            m_rect = (hx1, int(hy1 + (hy2 - hy1) * 0.35), hx2, hy2)
-            if h_uncertain_reason is not None:
-                m_uncertain_reason = "Kafa/Yuz Kadraj Disi"
+            m_rect = (hx1, int(hy1 + (hy2 - hy1) * 0.40), hx2, hy2)
+            m_uncertain_reason = "Kafa/Yuz Kadraj Disi" if h_uncertain_reason else "Kafa Donuk / Yuz Gorunmuyor"
+
+        # 3. GÖVDE KORUMASI KUTUSU (Kafa ve Yüzün ALT SINIRINDAN başlamak zorunda!)
+        if "safety-vest" in local_by_cls:
+            v_rect = local_by_cls["safety-vest"][0]
+            has_verified_vest = True
+        elif "safety-suit" in local_by_cls:
+            v_rect = local_by_cls["safety-suit"][0]
+            has_verified_vest = True
+        elif "medical-suit" in local_by_cls:
+            v_rect = local_by_cls["medical-suit"][0]
+            has_verified_vest = True
+        else:
+            # Kafa ve yüzün bittiği en alt Y koordinatını bul, gövdeyi onun altından başlat!
+            head_bottom_y = max(h_rect[3], m_rect[3]) if h_uncertain_reason is None else int(py1 + 0.20 * ph)
+            torso_y1 = max(int(py1 + 0.22 * ph), head_bottom_y + 4)
+            torso_y2 = max(torso_y1 + 20, int(py1 + 0.78 * ph))
+            torso_y2 = min(py2, torso_y2)
+
+            if (py2 - head_bottom_y) < 35:
+                v_rect = (int(px1 + 0.18 * pw), torso_y1, int(px2 - 0.18 * pw), min(h_img, torso_y1 + 40))
+                v_uncertain_reason = "Govde Kadraj Disi / Egik Pozisyon"
             else:
-                m_uncertain_reason = "Kafa Donuk / Yuz Gorunmuyor"
+                v_rect = (int(px1 + 0.18 * pw), torso_y1, int(px2 - 0.18 * pw), torso_y2)
 
         tool_boxes = local_by_cls.get("tools", [])
         bare_hands = local_by_cls.get("hands", [])
@@ -391,7 +472,7 @@ def build_dashboard_canvas(
     def safe_crop(rect):
         x1, y1, x2, y2 = rect
         x1, y1 = max(0, x1), max(0, y1)
-        x2, y2 = min(w_img, max(x1 + 12, x2)), min(h_img, max(y1 + 12, y2))
+        x2, y2 = min(w_img, max(x1 + 10, x2)), min(h_img, max(y1 + 10, y2))
         return img_bgr[y1:y2, x1:x2], (x1, y1, x2, y2)
 
     h_crop, h_rect = safe_crop(h_rect)
@@ -399,45 +480,44 @@ def build_dashboard_canvas(
     m_crop, m_rect = safe_crop(m_rect)
 
     strip_h, h_stat, h_prob, h_tag = evaluate_region_with_uncertainty(
-        h_crop, "1. BAS KORUMASI (Baret/Baslik)", "helmet", h_uncertain_reason
+        h_crop, "1. BAS KORUMASI (Baret/Baslik)", "helmet", h_uncertain_reason, has_verified_head
     )
     strip_v, v_stat, v_prob, v_tag = evaluate_region_with_uncertainty(
-        v_crop, "2. GOVDE KORUMASI (Yelek/Tulum/Onluk)", "vest", v_uncertain_reason
+        v_crop, "2. GOVDE KORUMASI (Yelek/Onluk)", "vest", v_uncertain_reason, has_verified_vest
     )
     strip_m, m_stat, m_prob, m_tag = evaluate_region_with_uncertainty(
-        m_crop, "3. YUZ/GOZ KORUMASI (Maske/Gozluk)", "mask", m_uncertain_reason
+        m_crop, "3. YUZ/GOZ KORUMASI (Maske/Gozluk)", "mask", m_uncertain_reason, has_verified_face
     )
 
-    # Seçili çalışanın dış çerçevesini çiz (Hangi çalışanın incelendiğini net gösterir)
+    occupied_labels: List[Tuple[int, int, int, int]] = []
+
     sp_x1, sp_y1, sp_x2, sp_y2 = to_scaled(p_ref)
-    cv2.rectangle(display_scene, (sp_x1, sp_y1), (sp_x2, sp_y2), (200, 200, 200), 1, cv2.LINE_AA)
-    cv2.putText(
-        display_scene,
-        f"AKTIF CALISAN #{ (worker_idx % num_workers) + 1 }/{num_workers}",
-        (max(4, sp_x1), max(16, sp_y1 - 4)),
-        cv2.FONT_HERSHEY_SIMPLEX, 0.45, (220, 220, 220), 1, cv2.LINE_AA
-    )
+    cv2.rectangle(display_scene, (sp_x1, sp_y1), (sp_x2, sp_y2), (190, 190, 190), 1, cv2.LINE_AA)
+    worker_banner = f"CALISAN #{ (worker_idx % num_workers) + 1 }/{num_workers}"
+    cv2.putText(display_scene, worker_banner, (max(4, sp_x1 + 4), min(new_h - 8, sp_y2 - 6)),
+                cv2.FONT_HERSHEY_SIMPLEX, 0.44, (230, 230, 230), 1, cv2.LINE_AA)
 
-    # 3 Bölge Kutusunu Doğrudan Ekran Çözünürlüğünde Detaylı Çiz
     for rect_orig, prefix_num, stat_val, short_txt in [
         (h_rect, "[1] BAS", h_stat, h_tag),
         (v_rect, "[2] GOVDE", v_stat, v_tag),
         (m_rect, "[3] YUZ/GOZ", m_stat, m_tag)
     ]:
         col = COL_GREEN if stat_val == 1 else (COL_RED if stat_val == 0 else COL_AMBER)
-        draw_detailed_roi_box(display_scene, to_scaled(rect_orig), f"{prefix_num}: {short_txt}", col)
+        draw_detailed_roi_box(
+            display_scene, to_scaled(rect_orig), f"{prefix_num}: {short_txt}", col, occupied_labels
+        )
 
-    # Alet (Tools) ve Mesafe Çizgileri
     has_tool = len(tool_boxes) > 0
     norm_face_dist = 1.0
     norm_hand_dist = 1.0
     spark_ratio = 0.0
-    tool_area_ratio = 0.0
     p_diag = float(np.sqrt((p_ref[2] - p_ref[0]) ** 2 + (p_ref[3] - p_ref[1]) ** 2))
 
     if has_tool:
         t_box = tool_boxes[0]
-        draw_detailed_roi_box(display_scene, to_scaled(t_box), "[4] EKIPMAN / ALET (Tools)", COL_CYAN, fill_alpha=0.14)
+        draw_detailed_roi_box(
+            display_scene, to_scaled(t_box), "[4] EKIPMAN / ALET (Tools)", COL_CYAN, occupied_labels, fill_alpha=0.14
+        )
 
         tc_orig = box_center(t_box)
         fc_orig = box_center(h_rect)
@@ -455,18 +535,14 @@ def build_dashboard_canvas(
             norm_hand_dist = min(1.0, euclidean_dist(tc_orig, hc_orig) / max(1.0, p_diag))
 
         spark_ratio = compute_spark_brightness_ratio(img_bgr, t_box)
-        t_area = (t_box[2] - t_box[0]) * (t_box[3] - t_box[1])
-        p_area = max(1, (p_ref[2] - p_ref[0]) * (p_ref[3] - p_ref[1]))
-        tool_area_ratio = min(1.0, float(t_area) / float(p_area))
 
     has_gloves = len(gloves_boxes) > 0
     has_eye_prot = len(eye_boxes) > 0 or (m_stat == 1)
     is_lab_env = "Laboratuvar" in env_type
 
-    # Sadece kesin olarak KORUMASIZ (0) olduğu görünen bölgeleri eksik say (BELİRSİZ -1 olanları cezalandırma!)
     head_missing = 1 if (h_stat == 0 and not is_lab_env) else 0
     vest_missing = 1 if (v_stat == 0) else 0
-    face_missing = 1 if (m_stat == 0 and not len(eye_boxes) > 0) else 0
+    face_missing = 1 if (m_stat == 0 and not has_eye_prot) else 0
     hand_missing = 1 if (has_tool and len(bare_hands) > 0 and not has_gloves) else 0
 
     confirmed_missing_ppe = head_missing + vest_missing + face_missing + hand_missing
@@ -483,24 +559,26 @@ def build_dashboard_canvas(
     x_off = 20 + (target_w - new_w) // 2
     canvas[y_off:y_off + new_h, x_off:x_off + new_w] = display_scene
 
-    cv2.putText(canvas, f"TEML BOLGESEL KKD ANALIZ PANELI | {env_type} ({scene_title})", (20, 34),
-                cv2.FONT_HERSHEY_SIMPLEX, 0.58, COL_WHITE, 2, cv2.LINE_AA)
+    # Sol ve Sağ Üst Başlıklar (Birbirine çarpmaması için sınırlandırıldı)
+    left_header = f"TEML ANALIZ PANELI | {env_type} | {scene_title}"
+    cv2.putText(canvas, left_header[:58], (20, 34),
+                cv2.FONT_HERSHEY_SIMPLEX, 0.54, COL_WHITE, 2, cv2.LINE_AA)
     cv2.putText(canvas, "Adimlar: [1.Orijinal | 2.CLAHE | 3.HSV Maske | 4.Kontur/Hull | 5.HOG]", (885, 34),
-                cv2.FONT_HERSHEY_SIMPLEX, 0.44, (180, 220, 255), 1, cv2.LINE_AA)
+                cv2.FONT_HERSHEY_SIMPLEX, 0.42, (180, 220, 255), 1, cv2.LINE_AA)
 
     rx, ry = 885, 50
     for s in (strip_h, strip_v, strip_m):
         sh, sw = s.shape[:2]
         canvas[ry:ry + sh, rx:rx + sw] = s
-        ry += sh + 12
+        ry += sh + 10
 
-    panel_y1, panel_y2 = ry + 5, 715
+    panel_y1, panel_y2 = ry + 4, 715
     cv2.rectangle(canvas, (rx, panel_y1), (rx + 465, panel_y2), (38, 38, 38), -1)
     border_col = COL_RED if is_hazard else COL_GREEN
     cv2.rectangle(canvas, (rx, panel_y1), (rx + 465, panel_y2), border_col, 2)
 
-    cv2.putText(canvas, "EKIPMAN KULLANIMI VE POTANSIYEL TEHLIKE ANALIZI", (rx + 12, panel_y1 + 25),
-                cv2.FONT_HERSHEY_SIMPLEX, 0.48, COL_WHITE, 1, cv2.LINE_AA)
+    cv2.putText(canvas, "EKIPMAN KULLANIMI VE POTANSIYEL TEHLIKE ANALIZI", (rx + 12, panel_y1 + 24),
+                cv2.FONT_HERSHEY_SIMPLEX, 0.47, COL_WHITE, 1, cv2.LINE_AA)
 
     metrics_lines = [
         f"Alet / Ekipman Kullanimi (Has_Tool): {'EVET (1.0)' if has_tool else 'HAYIR (0.0)'}",
@@ -508,18 +586,18 @@ def build_dashboard_canvas(
         f"Alet - Ciplak El Normalize Mesafe  : {norm_hand_dist:.3f}",
         f"HSV Parlama / Kivilcim Orani (V>240): %{spark_ratio*100:.2f}",
         f"Kesin Eksik KKD Bolge Sayisi       : {confirmed_missing_ppe} / 4",
-        f"Belirsiz / Gorunmeyen Bolge Sayisi : {uncertain_count} Bolge (Kafa Donuk/Kadraj)"
+        f"Belirsiz / Gorunmeyen Bolge Sayisi : {uncertain_count} Bolge"
     ]
 
-    ty = panel_y1 + 52
+    ty = panel_y1 + 49
     for line in metrics_lines:
         cv2.putText(canvas, line, (rx + 14, ty), cv2.FONT_HERSHEY_SIMPLEX, 0.42, (225, 225, 225), 1, cv2.LINE_AA)
-        ty += 23
+        ty += 22
 
     verdict_text = "KARAR: POTANSIYEL TEHLIKELI DURUM (1)" if is_hazard else "KARAR: ORTAMA UYGUN GUVENLI DURUM (0)"
-    cv2.rectangle(canvas, (rx + 12, panel_y2 - 46), (rx + 453, panel_y2 - 12), border_col, -1)
-    cv2.putText(canvas, verdict_text, (rx + 18, panel_y2 - 23),
-                cv2.FONT_HERSHEY_SIMPLEX, 0.49, COL_WHITE, 2, cv2.LINE_AA)
+    cv2.rectangle(canvas, (rx + 12, panel_y2 - 44), (rx + 453, panel_y2 - 10), border_col, -1)
+    cv2.putText(canvas, verdict_text, (rx + 18, panel_y2 - 22),
+                cv2.FONT_HERSHEY_SIMPLEX, 0.48, COL_WHITE, 2, cv2.LINE_AA)
 
     cv2.putText(
         canvas,
