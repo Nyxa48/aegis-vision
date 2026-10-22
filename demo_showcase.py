@@ -431,8 +431,8 @@ def rank_and_filter_persons(
     h_img: int
 ) -> List[Tuple[int, int, int, int]]:
     """
-    4489729_w2 gibi arka planda çok küçük kalan (< %4.5 alan) ve elinde alet olmayan
-    uzak figürleri eler; aktif çalışanları ekipman tamlığına göre sıralar.
+    Sahnedeki tüm geçerli çalışanları (en az %0.8 alan kaplayan veya kafa/KKD etiketi olan)
+    korur; sadece etiketsiz ve aşırı küçük arka plan gürültülerini eler.
     """
     if not all_persons:
         return [(0, 0, w_img, h_img)]
@@ -443,21 +443,22 @@ def rank_and_filter_persons(
         area = float((p_box[2] - p_box[0]) * (p_box[3] - p_box[1]))
         area_ratio = area / frame_area
         part_score = 0
+        has_tool_or_ppe = False
         for b in boxes:
             if b["class_name"] == "person":
                 continue
-            if box_overlap_ratio(tuple(b["coords"]), p_box) > 0.35:
+            if box_overlap_ratio(tuple(b["coords"]), p_box) > 0.30:
                 if b["class_name"] in ("helmet", "safety-vest", "medical-suit", "safety-suit", "tools"):
                     part_score += 3
+                    has_tool_or_ppe = True
                 elif b["class_name"] in ("head", "face", "face-mask-medical", "face-guard", "glasses"):
                     part_score += 2
-        scored.append((part_score, area_ratio, area, p_box))
+        scored.append((part_score, area_ratio, area, has_tool_or_ppe, p_box))
 
     scored.sort(key=lambda x: (x[0], x[2]), reverse=True)
-    # En az %4.5 kadraj alanı kaplayan veya elinde/üzerinde ekipman olanları tut
-    filtered = [item[3] for item in scored if item[1] >= 0.045 or item[0] >= 5]
-    return filtered if filtered else [scored[0][3]]
-
+    # Üzerinde herhangi bir uzuv/KKD etiketi olan (part_score >= 2) ve %0.8'den büyük tüm çalışanları tut
+    filtered = [item[4] for item in scored if (item[1] >= 0.008 and item[0] >= 2) or item[3] or item[1] >= 0.045]
+    return filtered if filtered else [scored[0][4]]
 
 def _extract_numeric_id(stem: str) -> int:
     digits = "".join(ch for ch in stem if ch.isdigit())
@@ -773,7 +774,8 @@ def build_dashboard_canvas(
         hazard_reasons.append(f"Alet Yuze Yakin ({norm_face_dist:.2f} < 0.34) & Korumasiz")
     if has_tool and spark_ratio > 0.015 and m_stat == 0 and not has_eye_prot:
         hazard_reasons.append(f"Kivilcim/Ark (%{spark_ratio*100:.1f}) & Yuz Korumasiz")
-    if confirmed_missing_ppe >= 2 and (has_tool or "Insaat" in env_type):
+    worker_area_ratio = ((p_ref[2] - p_ref[0]) * (p_ref[3] - p_ref[1])) / float(max(1, w_img * h_img))
+    if confirmed_missing_ppe >= 2 and (has_tool or ("Insaat" in env_type and worker_area_ratio >= 0.035)):
         missing_names = []
         if head_missing:
             missing_names.append("Bas")

@@ -1,5 +1,5 @@
 import time
-from typing import Dict, List, Tuple
+from typing import Dict, List, Tuple, Optional
 import cv2
 import numpy as np
 from sklearn.model_selection import StratifiedKFold
@@ -25,17 +25,12 @@ class HaarCascadeAnalyzer:
         self.hog_people.setSVMDetector(cv2.HOGDescriptor_getDefaultPeopleDetector())
 
     def _is_plausible_face_patch(self, patch_bgr: np.ndarray) -> bool:
-        """
-        Taşlama taşı, tekerlek veya demir kiriş gibi dokuların Haar Cascade tarafından
-        yüz sanılmasını önlemek için YCrCb/HSV ten ve yüz kontrast dağılımını kontrol eder.
-        """
         if patch_bgr is None or patch_bgr.size == 0:
             return False
         resized = cv2.resize(patch_bgr, (48, 48))
         ycrcb = cv2.cvtColor(resized, cv2.COLOR_BGR2YCrCb)
         hsv = cv2.cvtColor(resized, cv2.COLOR_BGR2HSV)
 
-        # YCrCb ten rengi veya maskeli yüz (mavi/beyaz/sarı) oranı
         skin_mask = cv2.inRange(ycrcb, np.array([35, 132, 75]), np.array([250, 178, 130]))
         ppe_mask = cv2.inRange(hsv, np.array([0, 0, 185]), np.array([179, 45, 255])) | \
                    cv2.inRange(hsv, np.array([90, 60, 70]), np.array([135, 255, 255]))
@@ -73,7 +68,6 @@ class HaarCascadeAnalyzer:
         for (x, y, w, h) in f_rects:
             raw_rects.append((int(w_img - x - w), int(y), int(w_img - x), int(y + h)))
 
-        # Yanlış pozitifleri (taşlama taşı, metal ızgara vb.) filtrele ve alt %20 zemini ele
         valid_faces = []
         for (x1, y1, x2, y2) in raw_rects:
             if y1 > int(h_img * 0.72):
@@ -89,23 +83,131 @@ class HaarCascadeAnalyzer:
                 deduped.append(r)
         return deduped
 
+    def _find_helmet_near_torso(
+        self, hsv_img: np.ndarray, vest_box: Tuple[int, int, int, int]
+    ) -> Optional[Tuple[int, int, int, int]]:
+        """
+        Çalışan öne/yana eğilmiş olsa bile yeleğin üst, sol-üst ve sağ-üst komşuluğunda
+        baret kubbe konturu (Sarı, Beyaz, Mavi, Kırmızı, Turuncu) arar.
+        """
+        h_img, w_img = hsv_img.shape[:2]
+        vx1, vy1, vx2, vy2 = vest_box
+        vw, vh = max(1, vx2 - vx1), max(1, vy2 - vy1)
+
+        sx1 = max(0, int(vx1 - 0.55 * vw))
+        sy1 = max(0, int(vy1 - 0.85 * vh))
+        sx2 = min(w_img, int(vx2 + 0.55 * vw))
+        sy2 = min(h_img, int(vy1 + 0.38 * vh))
+        if sx2 <= sx1 + 15 or sy2 <= sy1 + 15:
+            return None
+
+        roi_hsv = hsv_img[sy1:sy2, sx1:sx2]
+        # Baret renk maskesi (Sarı/Yeşil, Beyaz, Mavi, Kırmızı)
+        h_mask = (
+            cv2.inRange(roi_hsv, PPE_HSV_RANGES["yellow_green"][0], PPE_HSV_RANGES["yellow_green"][1])
+            | cv2.inRange(roi_hsv, PPE_HSV_RANGES["blue"][0], PPE_HSV_RANGES["blue"][1])
+            | cv2.inRange(roi_hsv, PPE_HSV_RANGES["red_low"][0], PPE_HSV_RANGES["red_low"][1])
+            | cv2.inRange(roi_hsv, PPE_HSV_RANGES["red_high"][0], PPE_HSV_RANGES["red_high"][1])
+            | cv2.inRange(roi_hsv, PPE_HSV_RANGES["white"][0], PPE_HSV_RANGES["white"][1])
+        )
+
+        # Yeleğin kendisiyle çakışan alt kısmı maskeden çıkar
+        vest_local_y1 = max(0, vy1 - sy1)
+        vest_local_x1 = max(0, vx1 - sx1)
+        vest_local_x2 = min(sx2 - sx1, vx2 - sx1)
+        h_mask[vest_local_y1:, vest_local_x1:vest_local_x2] = 0
+
+        kernel = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (5, 5))
+        h_mask = cv2.morphologyEx(h_mask, cv2.MORPH_CLOSE, kernel, iterations=2)
+        h_mask = cv2.morphologyEx(h_mask, cv2.MORPH_OPEN, kernel, iterations=1)
+
+        contours, _ = cv2.findContours(h_mask, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
+        best_box = None
+        best_score = 0.0
+        min_area = (vw * vh) * 0.05
+        max_area = (vw * vh) * 0.65
+
+        for cnt in contours:
+            area = float(cv2.contourArea(cnt))
+            if area < min_area or area > max_area:
+                continue
+            bx, by, bw, bh = cv2.boundingRect(cnt)
+            ar = float(bw) / float(max(1, bh))
+            if not (0.55 <= ar <= 1.85):
+                continue
+            hull = cv2.convexHull(cnt)
+            hull_area = float(cv2.contourArea(hull))
+            solidity = area / hull_area if hull_area > 0 else 0.0
+            if solidity < 0.62:
+                continue
+
+            score = area * solidity
+            if score > best_score:
+                best_score = score
+                best_box = (sx1 + bx, sy1 + by, sx1 + bx + bw, sy1 + by + bh)
+
+        return best_box
+
+    def _find_sparks_or_tool_near_worker(
+        self, hsv_img: np.ndarray, p_box: Tuple[int, int, int, int]
+    ) -> Optional[Tuple[int, int, int, int]]:
+        """
+        Harici fotoğraflarda çalışanın çevresinde taşlama/kaynak kıvılcımı (parlak çekirdek + kor halesi)
+        varsa alet/ekipman (tools) kutusunu otomatik tespit eder.
+        """
+        h_img, w_img = hsv_img.shape[:2]
+        px1, py1, px2, py2 = p_box
+        pw, ph = max(1, px2 - px1), max(1, py2 - py1)
+
+        tx1 = max(0, int(px1 - 0.45 * pw))
+        ty1 = max(0, int(py1 + 0.10 * ph))
+        tx2 = min(w_img, int(px2 + 0.35 * pw))
+        ty2 = min(h_img, int(py2))
+        if tx2 <= tx1 + 20 or ty2 <= ty1 + 20:
+            return None
+
+        roi = hsv_img[ty1:ty2, tx1:tx2]
+        # 1. Aşırı parlak beyaz/sarı kıvılcım çekirdeği
+        core = cv2.inRange(roi, np.array([0, 0, 242]), np.array([179, 55, 255]))
+        # 2. Çevresindeki parlak turuncu/altın ateş/kıvılcım halesi
+        glow = cv2.inRange(roi, np.array([6, 130, 200]), np.array([28, 255, 255]))
+
+        # Çekirdeği genişletip kor halesi ile kesiştir (Böylece düz beyaz duvarlar elenir, sadece gerçek ateş/kıvılcım kalır)
+        k_dilate = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (15, 15))
+        spark_zone = cv2.dilate(core, k_dilate) & cv2.dilate(glow, k_dilate)
+
+        spark_pixels = int(np.count_nonzero(spark_zone))
+        if spark_pixels < int((tx2 - tx1) * (ty2 - ty1) * 0.012):
+            return None
+
+        contours, _ = cv2.findContours(spark_zone, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
+        if not contours:
+            return None
+
+        cnt = max(contours, key=cv2.contourArea)
+        bx, by, bw, bh = cv2.boundingRect(cnt)
+        # Kıvılcım kaynağını ve aleti kapsayacak kutu
+        return (
+            max(0, tx1 + bx - int(0.15 * bw)),
+            max(0, ty1 + by - int(0.15 * bh)),
+            min(w_img, tx1 + bx + bw + int(0.15 * bw)),
+            min(h_img, ty1 + by + bh + int(0.15 * bh))
+        )
+
     def detect_all_workers_in_wild_image(self, img_bgr: np.ndarray) -> List[Dict]:
         """
-        İnternetten rastgele indirilen etiketsiz fotoğraflarda:
-        1) HSV Fosforlu Yelek ve Baret Renk Kümeleri (Kontur Analizi)
-        2) Doğrulanmış Haar Yüz / Profil Tespiti
-        3) HOG Tam Boy İnsan Tespiti
-        yöntemlerini birleştirerek sahnedeki TÜM işçileri ve alt bölgelerini çıkarır.
+        İnternetten rastgele indirilen etiketsiz fotoğraflarda tüm işçileri,
+        eğik duran baretlerini ve aktif taşlama/kaynak aletlerini tespit eder.
         """
         h_img, w_img = img_bgr.shape[:2]
         img_area = float(h_img * w_img)
         synthetic_boxes: List[Dict] = []
         worker_persons: List[Tuple[int, int, int, int]] = []
 
-        # ADIM 1: HSV Yelek (Turuncu / Sarı-Yeşil) Konturlarından İşçi Tespiti
         blurred = cv2.GaussianBlur(img_bgr, (5, 5), 0)
         hsv = cv2.cvtColor(blurred, cv2.COLOR_BGR2HSV)
 
+        # ADIM 1: HSV Yelek (Turuncu / Sarı-Yeşil) Konturlarından İşçi Tespiti
         vest_mask = cv2.inRange(hsv, PPE_HSV_RANGES["orange"][0], PPE_HSV_RANGES["orange"][1]) | \
                     cv2.inRange(hsv, PPE_HSV_RANGES["yellow_green"][0], PPE_HSV_RANGES["yellow_green"][1])
 
@@ -118,40 +220,57 @@ class HaarCascadeAnalyzer:
 
         for cnt in contours[:6]:
             area = float(cv2.contourArea(cnt))
-            if area < img_area * 0.012 or area > img_area * 0.45:
+            if area < img_area * 0.012 or area > img_area * 0.48:
                 continue
             vx, vy, vw, vh = cv2.boundingRect(cnt)
             ar = float(vw) / float(max(1, vh))
-            # Yelek/gövde oranı ve kafa için üstte yer bulunması şartı
-            if 0.35 <= ar <= 1.65 and vy > int(h_img * 0.08):
+            if 0.35 <= ar <= 1.65 and vy > int(h_img * 0.06):
                 vest_box = (vx, vy, vx + vw, vy + vh)
-                # Yeleğin üstünde kafa/baret ve yüz bölgesini anatomik oranla konumlandır
-                head_h = int(vh * 0.62)
-                head_w = int(vw * 0.72)
-                hx1 = max(0, int(vx + (vw - head_w) * 0.5))
-                hy1 = max(0, int(vy - head_h * 0.95))
-                hx2 = min(w_img, hx1 + head_w)
-                hy2 = min(h_img, int(vy + head_h * 0.12))
 
-                fx1 = max(0, int(hx1 + head_w * 0.08))
-                fy1 = max(0, int(hy1 + (hy2 - hy1) * 0.38))
-                fx2 = min(w_img, int(hx2 - head_w * 0.08))
-                fy2 = min(h_img, int(hy2 + (hy2 - hy1) * 0.15))
+                # Önce yeleğin çevresinde (sol-üst, üst, sağ-üst) gerçek bir baret kubbesi var mı ara!
+                detected_helmet = self._find_helmet_near_torso(hsv, vest_box)
+                if detected_helmet is not None:
+                    hx1, hy1, hx2, hy2 = detected_helmet
+                    hw, hh = max(1, hx2 - hx1), max(1, hy2 - hy1)
+                    head_cls = "helmet"
+                    # Yüz kutusunu baretin hemen alt-orta hizasına yerleştir
+                    fx1 = max(0, int(hx1 + 0.08 * hw))
+                    fy1 = max(0, int(hy2 - 0.15 * hh))
+                    fx2 = min(w_img, int(hx2 - 0.08 * hw))
+                    fy2 = min(h_img, int(hy2 + 0.75 * hh))
+                else:
+                    head_h = int(vh * 0.58)
+                    head_w = int(vw * 0.68)
+                    hx1 = max(0, int(vx + (vw - head_w) * 0.5))
+                    hy1 = max(0, int(vy - head_h * 0.92))
+                    hx2 = min(w_img, hx1 + head_w)
+                    hy2 = min(h_img, int(vy + head_h * 0.12))
+                    head_cls = "head"
 
-                px1 = max(0, int(vx - 0.22 * vw))
-                py1 = hy1
-                px2 = min(w_img, int(vx + 1.22 * vw))
-                py2 = min(h_img, int(vy + 1.85 * vh))
+                    fx1 = max(0, int(hx1 + head_w * 0.08))
+                    fy1 = max(0, int(hy1 + (hy2 - hy1) * 0.38))
+                    fx2 = min(w_img, int(hx2 - head_w * 0.08))
+                    fy2 = min(h_img, int(hy2 + (hy2 - hy1) * 0.15))
+
+                px1 = max(0, min(hx1, int(vx - 0.25 * vw)))
+                py1 = max(0, min(hy1, vy))
+                px2 = min(w_img, max(hx2, int(vx + 1.25 * vw)))
+                py2 = min(h_img, int(vy + 1.80 * vh))
                 p_box = (px1, py1, px2, py2)
 
                 if not any(compute_iou(p_box, ep) > 0.40 for ep in worker_persons):
                     worker_persons.append(p_box)
                     synthetic_boxes.append({"class_name": "person", "coords": list(p_box)})
                     synthetic_boxes.append({"class_name": "safety-vest", "coords": list(vest_box)})
-                    synthetic_boxes.append({"class_name": "head", "coords": [hx1, hy1, hx2, hy2]})
+                    synthetic_boxes.append({"class_name": head_cls, "coords": [hx1, hy1, hx2, hy2]})
                     synthetic_boxes.append({"class_name": "face", "coords": [fx1, fy1, fx2, fy2]})
 
-        # ADIM 2: Doğrulanmış Haar Yüzlerinden İşçi Tespiti (Yeleksiz işçiler için)
+                    # Çalışanın önünde aktif kıvılcım/taşlama aleti var mı kontrol et
+                    tool_box = self._find_sparks_or_tool_near_worker(hsv, p_box)
+                    if tool_box is not None:
+                        synthetic_boxes.append({"class_name": "tools", "coords": list(tool_box)})
+
+        # ADIM 2: Doğrulanmış Haar Yüzlerinden İşçi Tespiti
         faces = self.detect_faces(img_bgr)
         for (fx1, fy1, fx2, fy2) in faces[:4]:
             fw, fh = fx2 - fx1, fy2 - fy1
@@ -172,7 +291,7 @@ class HaarCascadeAnalyzer:
                 synthetic_boxes.append({"class_name": "head", "coords": [hx1, hy1, hx2, hy2]})
                 synthetic_boxes.append({"class_name": "face", "coords": [fx1, fy1, fx2, fy2]})
 
-        # ADIM 3: Hiçbiri bulunamadıysa HOG İnsan Dedektörü ile tam boy çalışan ara
+        # ADIM 3: HOG Tam Boy İnsan Tespiti Yedeği
         if not worker_persons:
             scale_hog = min(1.0, 800.0 / float(max(h_img, w_img)))
             small_bgr = cv2.resize(img_bgr, (int(w_img * scale_hog), int(h_img * scale_hog)))
