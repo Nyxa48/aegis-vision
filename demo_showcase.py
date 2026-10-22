@@ -1,6 +1,6 @@
 import argparse
 import json
-import shutil
+import random
 import sys
 from pathlib import Path
 from typing import Dict, List, Tuple, Optional
@@ -13,7 +13,7 @@ import cv2
 import numpy as np
 
 from configs.params import SH17_DIR, RESULTS_DIR
-from src.data_loader import SH17DataLoader, compute_iou, box_overlap_ratio
+from src.data_loader import SH17DataLoader, box_overlap_ratio
 from src.hsv_contour import create_combined_ppe_mask, extract_hsv_contour_features
 from src.hog_models import predict_single_patch
 from src.haar_detector import HaarCascadeAnalyzer
@@ -67,10 +67,6 @@ def draw_detailed_roi_box(
     occupied_label_rects: List[Tuple[int, int, int, int]],
     fill_alpha: float = 0.16
 ) -> None:
-    """
-    Kutu çizimini yapar ve etiket bandının önceki etiketlerle üst üste binmesini
-    (collision avoidance) otomatik olarak engeller.
-    """
     h_c, w_c = canvas_img.shape[:2]
     x1, y1, x2, y2 = rect_scaled
     x1, y1 = max(2, x1), max(2, y1)
@@ -105,12 +101,10 @@ def draw_detailed_roi_box(
     box_w = tw + 10
     box_h = th + 8
 
-    # Başlangıç aday konumu: kutunun hemen üstü
     lbl_x1 = max(2, min(x1, w_c - box_w - 2))
     lbl_y1 = y1 - box_h - 2 if y1 - box_h - 4 > 4 else y1 + 2
     candidate = (lbl_x1, lbl_y1, lbl_x1 + box_w, lbl_y1 + box_h)
 
-    # Çakışma varsa dikeyde boş yer bulana kadar kaydır
     shift_step = box_h + 3
     for _ in range(10):
         if any(rects_intersect(candidate, occ) for occ in occupied_label_rects):
@@ -133,13 +127,8 @@ def assign_objects_to_target_person(
     ranked_persons: List[Tuple[int, int, int, int]],
     boxes: List[Dict]
 ) -> Dict[str, List[Tuple[int, int, int, int]]]:
-    """
-    Sahnedeki her ekipman veya alet kutusunu, yalnızca kendisine EN YAKIN / EN ÇOK ÖRTÜŞEN
-    çalışana atar. Böylece yan işçinin küreği veya bareti aktif işçiye karışmaz.
-    """
     local_by_cls: Dict[str, List[Tuple[int, int, int, int]]] = {}
     p_target = ranked_persons[target_idx]
-    pt_w = max(1, p_target[2] - p_target[0])
     pt_h = max(1, p_target[3] - p_target[1])
 
     for b in boxes:
@@ -158,7 +147,6 @@ def assign_objects_to_target_person(
             pw, ph = max(1, px2 - px1), max(1, py2 - py1)
             p_diag = float(np.sqrt(pw ** 2 + ph ** 2))
 
-            # Kutu merkezinin person kutusuna normalize yakınlığı
             in_x = (px1 - 0.10 * pw) <= item_pt[0] <= (px2 + 0.10 * pw)
             in_y = (py1 - 0.10 * ph) <= item_pt[1] <= (py2 + 0.10 * ph)
             if ov < 0.15 and not (in_x and in_y):
@@ -171,7 +159,6 @@ def assign_objects_to_target_person(
                 best_p_idx = idx
 
         if best_p_idx == target_idx:
-            # Anatomik konum doğrulaması: Baş/Yüz kutusu çalışanın belinin altında olamaz
             if c_name in ("helmet", "head", "face", "face-mask-medical", "face-guard", "glasses", "ear-mufs"):
                 if item_pt[1] > p_target[1] + 0.55 * pt_h:
                     continue
@@ -187,24 +174,15 @@ def evaluate_region_with_uncertainty(
     uncertainty_reason: Optional[str] = None,
     has_verified_protection: bool = False
 ) -> Tuple[np.ndarray, int, float, str]:
-    """
-    465px genişliğinde (5 x 93px) tam hizalı görsel şerit ve karar üretir:
-      1 : KORUMALI (Yeşil)
-      0 : KORUMASIZ (Kırmızı)
-     -1 : BELİRSİZ (Kehribar Sarısı - Kafa Dönük, Kadraj Dışı, Ters Işık Silüeti, Uzak Mesafe)
-    """
-    tile_sz = 84  # 5 * 84 = 420, ama sağ panel 465px olduğu için 5 * 93 = 465px yapıyoruz
-    tile_w = 93
-    tile_h = 74
+    tile_w, tile_h = 93, 74
 
     if patch_bgr is not None and patch_bgr.size > 0 and uncertainty_reason is None:
         h_p, w_p = patch_bgr.shape[:2]
         feats_check = extract_hsv_contour_features(cv2.resize(patch_bgr, (64, 64)))
-        mean_val = feats_check[8]  # HSV Value (Parlaklık: 0.0 - 1.0)
+        mean_val = feats_check[8]
         mean_sat = feats_check[7]
 
-        # Ters ışık silüeti veya çok küçük çözünürlük kontrolü (Tüm görevler için)
-        if min(h_p, w_p) < 20:
+        if min(h_p, w_p) < 18:
             uncertainty_reason = f"Cok Uzak / Dusuk Cozunurluk ({w_p}x{h_p}px)"
         elif mean_val < 0.20 and mean_sat < 0.25 and not has_verified_protection:
             uncertainty_reason = "Ters Isik / Karanlik Siluet"
@@ -230,7 +208,6 @@ def evaluate_region_with_uncertainty(
     orig = cv2.resize(patch_bgr, (64, 64))
     pred, prob = predict_single_patch(orig, task_name=task_name)
 
-    # Eğer sahnede doğrulanmış koruyucu ekipman (ör. şeffaf koruyucu gözlük veya baret) varsa
     if has_verified_protection and prob < 0.65:
         pred = 1
         prob = max(prob, 0.88)
@@ -299,25 +276,50 @@ def rank_persons_by_completeness(
     return [item[2] for item in scored]
 
 
-def prepare_cached_demo_scenes(max_scenes: int = 6) -> List[Dict]:
+def _extract_numeric_id(stem: str) -> int:
+    digits = "".join(ch for ch in stem if ch.isdigit())
+    return int(digits) if digits else random.randint(100000, 999999)
+
+
+def prepare_cached_demo_pool(pool_size: int = 26, force_rebuild: bool = False) -> List[Dict]:
+    """
+    SH17 test kümesinden ofis/laptop fotoğraflarını ve karanlık silüetleri eleyerek,
+    gerçek endüstriyel/atölye/şantiye/laboratuvar ortamlarını içeren geniş bir havuz (26 sahne) kurar.
+    """
     DEMO_DIR.mkdir(parents=True, exist_ok=True)
-    if SCENES_META_PATH.exists():
+    if SCENES_META_PATH.exists() and not force_rebuild:
         with open(SCENES_META_PATH, "r", encoding="utf-8") as f:
-            return json.load(f)
+            pool = json.load(f)
+        if len(pool) >= 8:
+            return pool
 
     if not (SH17_DIR / "val_files.txt").exists():
+        if SCENES_META_PATH.exists():
+            with open(SCENES_META_PATH, "r", encoding="utf-8") as f:
+                return json.load(f)
         return []
+
+    print(f"SH17 test kümesinden {pool_size} sahnelik yüksek kaliteli endüstriyel demo havuzu oluşturuluyor...")
+    for old_scene in DEMO_DIR.glob("scene_*"):
+        old_scene.unlink()
 
     loader = SH17DataLoader(SH17_DIR)
     stems = loader.load_split_stems("val_files.txt")
-    selected_scenes = []
+
+    # Sabit olmayan sıra yerine tüm doğrulama kümesini tarayıp en yüksek puanlı farklı çekimleri seç
+    candidates = []
+    heavy_industrial_ppe = {"helmet", "safety-vest", "safety-suit", "gloves", "face-guard", "ear-mufs", "medical-suit"}
 
     for stem in stems:
-        if len(selected_scenes) >= max_scenes:
-            break
         img_path = loader._find_image_path(stem)
         if img_path is None:
             continue
+
+        # Hızlı etiket ön kontrolü (Görüntüyü diske okumadan önce)
+        txt_path = loader.yolo_dir / f"{stem}.txt"
+        if not txt_path.exists():
+            continue
+
         img = cv2.imread(str(img_path))
         if img is None:
             continue
@@ -325,28 +327,85 @@ def prepare_cached_demo_scenes(max_scenes: int = 6) -> List[Dict]:
         boxes = loader._parse_annotations(stem, w, h, min_box_size=22)
         cls_names = {b.class_name for b in boxes}
 
-        has_ppe = ("helmet" in cls_names) or ("safety-vest" in cls_names) or ("medical-suit" in cls_names)
-        if "person" in cls_names and "tools" in cls_names and has_ppe:
-            dest_name = f"scene_{len(selected_scenes) + 1}_{stem}{img_path.suffix}"
-            dest_path = DEMO_DIR / dest_name
-            shutil.copy2(img_path, dest_path)
+        # 1. Temel Şart: İnsan + Alet + Ağır Saha/Atölye Ekipmanı (Sadece gözlük+laptop olanları eler!)
+        if "person" not in cls_names or "tools" not in cls_names:
+            continue
+        active_heavy = cls_names.intersection(heavy_industrial_ppe)
+        if not active_heavy:
+            continue
 
-            box_list = [
-                {
-                    "class_name": b.class_name,
-                    "coords": [int(b.xmin), int(b.ymin), int(b.xmax), int(b.ymax)]
-                }
-                for b in boxes
-            ]
-            selected_scenes.append({
-                "image_file": dest_name,
-                "stem": stem,
-                "boxes": box_list
-            })
+        # 2. Ana çalışanın kadrajda kafa/baret ve gövde bütünlüğü kontrolü
+        persons = [b.coords for b in boxes if b.class_name == "person"]
+        ranked_p = rank_persons_by_completeness(persons, [{"class_name": b.class_name, "coords": b.coords} for b in boxes])
+        main_p = ranked_p[0]
+        local_objs = assign_objects_to_target_person(
+            0, ranked_p, [{"class_name": b.class_name, "coords": b.coords} for b in boxes]
+        )
+
+        # Ana çalışanın kafası (head veya helmet) kadrajda görünür olmalı
+        if "helmet" not in local_objs and "head" not in local_objs:
+            continue
+
+        # 3. Karanlık silüet kontrolü (8824526 gibi simsiyah ters ışık fotoğraflarını eler)
+        px1, py1, px2, py2 = main_p
+        p_crop = img[max(0, py1):min(h, py2), max(0, px1):min(w, px2)]
+        if p_crop.size == 0 or float(np.mean(p_crop)) < 52.0:
+            continue
+
+        # Sahne zenginlik puanı
+        score = len(active_heavy) * 3 + (4 if "helmet" in local_objs else 0) + (3 if "safety-vest" in local_objs else 0) + (2 if "gloves" in local_objs else 0)
+        candidates.append((score, _extract_numeric_id(stem), stem, img_path, img, boxes))
+
+    # En yüksek puanlı ve farklı fotoğraf çekimlerine (Pexels ID farkı > 150) ait sahneleri seç
+    candidates.sort(key=lambda x: x[0], reverse=True)
+    selected_scenes = []
+    used_numeric_ids: List[int] = []
+
+    for score, num_id, stem, img_path, img, boxes in candidates:
+        if len(selected_scenes) >= pool_size:
+            break
+        # Aynı fotoğraf çekiminden (ardışık Pexels ID) ikinci bir fotoğraf alma
+        if any(abs(num_id - uid) < 150 for uid in used_numeric_ids):
+            continue
+
+        used_numeric_ids.append(num_id)
+        h, w = img.shape[:2]
+
+        # GitHub boyutunu küçük tutmak ve yüklemeyi hızlandırmak için max 1400px'e ölçekle
+        max_dim = 1400
+        scale_save = min(1.0, max_dim / float(max(h, w)))
+        if scale_save < 1.0:
+            new_w, new_h = int(w * scale_save), int(h * scale_save)
+            img_to_save = cv2.resize(img, (new_w, new_h), interpolation=cv2.INTER_AREA)
+        else:
+            img_to_save = img
+
+        dest_name = f"scene_{len(selected_scenes) + 1:02d}_{stem}.jpg"
+        dest_path = DEMO_DIR / dest_name
+        cv2.imwrite(str(dest_path), img_to_save, [int(cv2.IMWRITE_JPEG_QUALITY), 92])
+
+        box_list = [
+            {
+                "class_name": b.class_name,
+                "coords": [
+                    int(b.xmin * scale_save),
+                    int(b.ymin * scale_save),
+                    int(b.xmax * scale_save),
+                    int(b.ymax * scale_save)
+                ]
+            }
+            for b in boxes
+        ]
+        selected_scenes.append({
+            "image_file": dest_name,
+            "stem": stem,
+            "boxes": box_list
+        })
 
     with open(SCENES_META_PATH, "w", encoding="utf-8") as f:
         json.dump(selected_scenes, f, indent=2)
 
+    print(f"Toplam {len(selected_scenes)} benzersiz endüstriyel sahne '{DEMO_DIR}' havuzuna kaydedildi.")
     return selected_scenes
 
 
@@ -396,7 +455,6 @@ def build_dashboard_canvas(
         px1, py1, px2, py2 = p_ref
         pw, ph = max(1, px2 - px1), max(1, py2 - py1)
 
-        # Tekil sahiplik ataması: Yalnızca bu çalışana ait kutuları al
         local_by_cls = assign_objects_to_target_person(active_idx, ranked_persons, boxes)
 
         if "medical-suit" in local_by_cls:
@@ -406,7 +464,6 @@ def build_dashboard_canvas(
         else:
             env_type = "Atolye / Saha Ortami"
 
-        # 1. BAŞ KORUMASI KUTUSU
         if "helmet" in local_by_cls:
             h_rect = local_by_cls["helmet"][0]
             has_verified_head = True
@@ -419,7 +476,6 @@ def build_dashboard_canvas(
             h_rect = (int(px1 + 0.25 * pw), py1, int(px2 - 0.25 * pw), int(py1 + 0.18 * ph))
             h_uncertain_reason = "Kafa Kadraj Disi / Gorunmuyor"
 
-        # 2. YÜZ VE GÖZ KORUMASI KUTUSU (Gövdeden önce hesaplanır ki gövde yüzün üstüne binmesin!)
         if "face-mask-medical" in local_by_cls:
             m_rect = local_by_cls["face-mask-medical"][0]
             has_verified_face = True
@@ -431,7 +487,6 @@ def build_dashboard_canvas(
             if "glasses" in local_by_cls:
                 has_verified_face = True
         elif "glasses" in local_by_cls:
-            # Sadece gözlük kutusu varsa yüz bağlamını da kapsayacak şekilde genişlet
             gx1, gy1, gx2, gy2 = local_by_cls["glasses"][0]
             gh = max(12, gy2 - gy1)
             m_rect = (max(0, gx1 - 6), max(0, gy1 - int(0.3 * gh)), min(w_img, gx2 + 6), min(h_img, gy2 + int(1.4 * gh)))
@@ -441,7 +496,6 @@ def build_dashboard_canvas(
             m_rect = (hx1, int(hy1 + (hy2 - hy1) * 0.40), hx2, hy2)
             m_uncertain_reason = "Kafa/Yuz Kadraj Disi" if h_uncertain_reason else "Kafa Donuk / Yuz Gorunmuyor"
 
-        # 3. GÖVDE KORUMASI KUTUSU (Kafa ve Yüzün ALT SINIRINDAN başlamak zorunda!)
         if "safety-vest" in local_by_cls:
             v_rect = local_by_cls["safety-vest"][0]
             has_verified_vest = True
@@ -452,7 +506,6 @@ def build_dashboard_canvas(
             v_rect = local_by_cls["medical-suit"][0]
             has_verified_vest = True
         else:
-            # Kafa ve yüzün bittiği en alt Y koordinatını bul, gövdeyi onun altından başlat!
             head_bottom_y = max(h_rect[3], m_rect[3]) if h_uncertain_reason is None else int(py1 + 0.20 * ph)
             torso_y1 = max(int(py1 + 0.22 * ph), head_bottom_y + 4)
             torso_y2 = max(torso_y1 + 20, int(py1 + 0.78 * ph))
@@ -559,7 +612,6 @@ def build_dashboard_canvas(
     x_off = 20 + (target_w - new_w) // 2
     canvas[y_off:y_off + new_h, x_off:x_off + new_w] = display_scene
 
-    # Sol ve Sağ Üst Başlıklar (Birbirine çarpmaması için sınırlandırıldı)
     left_header = f"TEML ANALIZ PANELI | {env_type} | {scene_title}"
     cv2.putText(canvas, left_header[:58], (20, 34),
                 cv2.FONT_HERSHEY_SIMPLEX, 0.54, COL_WHITE, 2, cv2.LINE_AA)
@@ -601,8 +653,8 @@ def build_dashboard_canvas(
 
     cv2.putText(
         canvas,
-        "KONTROLLER -> [N/P]: Sahne Degistir | [W]: Calisan Degistir | [O]: Fotograf Sec | [S]: Kaydet | [Q]: Cikis",
-        (20, 742), cv2.FONT_HERSHEY_SIMPLEX, 0.47, (190, 190, 190), 1, cv2.LINE_AA
+        "KONTROLLER -> [N/P]: Gez | [R]: Rastgele Yeni Set | [W]: Calisan | [X]: Havuzdan Sil | [O]: Dosya | [S]: Kaydet | [Q]: Cikis",
+        (20, 742), cv2.FONT_HERSHEY_SIMPLEX, 0.43, (195, 195, 195), 1, cv2.LINE_AA
     )
 
     return canvas, num_workers
@@ -624,8 +676,21 @@ def select_external_image_dialog() -> Optional[str]:
         return None
 
 
-def run_interactive_demo(initial_image: Optional[str] = None):
-    scenes = prepare_cached_demo_scenes(max_scenes=6)
+def sample_random_subset(pool: List[Dict], count: int) -> List[Dict]:
+    if len(pool) <= count:
+        shuffled = list(pool)
+        random.shuffle(shuffled)
+        return shuffled
+    return random.sample(pool, count)
+
+
+def run_interactive_demo(
+    initial_image: Optional[str] = None,
+    sample_count: int = 8,
+    rebuild_pool: bool = False
+):
+    full_pool = prepare_cached_demo_pool(pool_size=26, force_rebuild=rebuild_pool)
+    scenes = sample_random_subset(full_pool, sample_count)
 
     if initial_image:
         scenes.insert(0, {
@@ -657,7 +722,7 @@ def run_interactive_demo(initial_image: Optional[str] = None):
         dashboard, num_workers = build_dashboard_canvas(
             img_bgr,
             current.get("boxes", []),
-            scene_title=f"{current['stem']} ({idx + 1}/{len(scenes)})",
+            scene_title=f"{current['stem']} ({idx + 1}/{len(scenes)} | Havuz:{len(full_pool)})",
             worker_idx=worker_idx
         )
         cv2.imshow(win_name, dashboard)
@@ -673,6 +738,28 @@ def run_interactive_demo(initial_image: Optional[str] = None):
             worker_idx = 0
         elif key in (ord("w"), ord("W")):
             worker_idx = (worker_idx + 1) % max(1, num_workers)
+        elif key in (ord("r"), ord("R")):
+            # Havuzdan anında yeni bir rastgele 8'li grup çek
+            scenes = sample_random_subset(full_pool, sample_count)
+            idx = 0
+            worker_idx = 0
+            print(f"Havuzdan yeni rastgele {len(scenes)} sahne seçildi.")
+        elif key in (ord("x"), ord("X")):
+            # Beğenilmeyen fotoğrafı havuzdan ve diskten kalıcı olarak çıkar
+            removed = scenes.pop(idx)
+            full_pool = [s for s in full_pool if s["stem"] != removed["stem"]]
+            rem_path = DEMO_DIR / removed["image_file"]
+            if rem_path.exists():
+                rem_path.unlink()
+            with open(SCENES_META_PATH, "w", encoding="utf-8") as f:
+                json.dump(full_pool, f, indent=2)
+            print(f"'{removed['stem']}' havuzdan kalıcı olarak silindi. Kalan havuz: {len(full_pool)}")
+            if not scenes and full_pool:
+                scenes = sample_random_subset(full_pool, sample_count)
+            if not scenes:
+                break
+            idx = idx % len(scenes)
+            worker_idx = 0
         elif key in (ord("s"), ord("S")):
             RESULTS_DIR.mkdir(parents=True, exist_ok=True)
             save_file = RESULTS_DIR / f"demo_screenshot_{current['stem']}_w{worker_idx+1}.png"
@@ -692,49 +779,15 @@ def run_interactive_demo(initial_image: Optional[str] = None):
     cv2.destroyAllWindows()
 
 
-def export_clean_screenshots():
-    """Eski ekran görüntülerini siler ve tüm sahneleri yeni kodla otomatik kaydeder."""
-    RESULTS_DIR.mkdir(parents=True, exist_ok=True)
-    for old_file in RESULTS_DIR.glob("demo_screenshot_*"):
-        old_file.unlink()
-
-    scenes = prepare_cached_demo_scenes(max_scenes=6)
-    for idx, current in enumerate(scenes):
-        img_path = Path(current["image_file"])
-        if not img_path.is_absolute():
-            img_path = DEMO_DIR / img_path
-        img_bgr = cv2.imread(str(img_path))
-        if img_bgr is None:
-            continue
-
-        # İlk çalışan için kaydet, çoklu çalışan varsa 2. çalışanı da kaydet
-        dashboard, num_workers = build_dashboard_canvas(
-            img_bgr, current.get("boxes", []),
-            scene_title=f"{current['stem']} ({idx + 1}/{len(scenes)})",
-            worker_idx=0
-        )
-        out_path = RESULTS_DIR / f"demo_screenshot_{current['stem']}_w1.png"
-        cv2.imwrite(str(out_path), dashboard)
-        print(f"Kaydedildi -> {out_path}")
-
-        if num_workers > 1:
-            dashboard_w2, _ = build_dashboard_canvas(
-                img_bgr, current.get("boxes", []),
-                scene_title=f"{current['stem']} ({idx + 1}/{len(scenes)})",
-                worker_idx=1
-            )
-            out_path_w2 = RESULTS_DIR / f"demo_screenshot_{current['stem']}_w2.png"
-            cv2.imwrite(str(out_path_w2), dashboard_w2)
-            print(f"Kaydedildi -> {out_path_w2}")
-
-
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="TEML Çok Ortamlı Canlı Jüri Sunum ve Demo Arayüzü")
     parser.add_argument("--image", type=str, default=None, help="Doğrudan tek bir harici fotoğraf ile başlatmak için yol")
-    parser.add_argument("--export", action="store_true", help="Arayüz açmadan tüm demo ekran görüntülerini yeniler")
+    parser.add_argument("--count", type=int, default=8, help="Her açılışta havuzdan rastgele seçilecek sahne sayısı")
+    parser.add_argument("--rebuild-pool", action="store_true", help="26 sahnelik endüstriyel demo havuzunu baştan oluşturur")
     args = parser.parse_args()
 
-    if args.export:
-        export_clean_screenshots()
-    else:
-        run_interactive_demo(initial_image=args.image)
+    run_interactive_demo(
+        initial_image=args.image,
+        sample_count=args.count,
+        rebuild_pool=args.rebuild_pool
+    )

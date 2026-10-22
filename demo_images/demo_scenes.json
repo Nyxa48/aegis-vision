@@ -1,711 +1,3531 @@
 [
   {
-    "image_file": "scene_1_pexels-photo-8824526.jpeg",
-    "stem": "pexels-photo-8824526",
+    "image_file": "scene_01_pexels-photo-8853512.jpg",
+    "stem": "pexels-photo-8853512",
     "boxes": [
       {
         "class_name": "head",
         "coords": [
-          468,
           719,
+          110,
+          885,
+          320
+        ]
+      },
+      {
+        "class_name": "face",
+        "coords": [
+          741,
+          212,
+          830,
+          306
+        ]
+      },
+      {
+        "class_name": "ear",
+        "coords": [
+          826,
+          189,
+          847,
+          234
+        ]
+      },
+      {
+        "class_name": "gloves",
+        "coords": [
+          684,
           591,
-          889
-        ]
-      },
-      {
-        "class_name": "head",
-        "coords": [
-          960,
-          953,
-          1057,
-          1049
-        ]
-      },
-      {
-        "class_name": "head",
-        "coords": [
-          1820,
-          915,
-          1899,
-          1022
-        ]
-      },
-      {
-        "class_name": "head",
-        "coords": [
-          2578,
-          1013,
-          2627,
-          1073
+          752,
+          718
         ]
       },
       {
         "class_name": "gloves",
         "coords": [
-          286,
-          1222,
-          363,
-          1339
+          831,
+          596,
+          968,
+          758
         ]
       },
       {
-        "class_name": "gloves",
+        "class_name": "glasses",
         "coords": [
-          653,
-          1227,
-          733,
-          1351
+          739,
+          213,
+          785,
+          248
         ]
       },
       {
-        "class_name": "gloves",
+        "class_name": "safety-vest",
         "coords": [
-          1163,
-          1274,
-          1210,
-          1358
-        ]
-      },
-      {
-        "class_name": "gloves",
-        "coords": [
-          883,
-          1259,
-          925,
-          1313
+          724,
+          299,
+          1032,
+          712
         ]
       },
       {
         "class_name": "helmet",
         "coords": [
-          439,
-          690,
-          625,
-          799
-        ]
-      },
-      {
-        "class_name": "shoes",
-        "coords": [
-          361,
-          1598,
-          465,
-          1785
-        ]
-      },
-      {
-        "class_name": "shoes",
-        "coords": [
-          537,
-          1595,
-          653,
-          1781
+          711,
+          113,
+          908,
+          247
         ]
       },
       {
         "class_name": "tools",
         "coords": [
-          878,
-          1646,
-          1045,
-          1707
+          677,
+          653,
+          747,
+          723
+        ]
+      },
+      {
+        "class_name": "person",
+        "coords": [
+          684,
+          94,
+          1065,
+          798
+        ]
+      }
+    ]
+  },
+  {
+    "image_file": "scene_02_pexels-photo-8824526.jpg",
+    "stem": "pexels-photo-8824526",
+    "boxes": [
+      {
+        "class_name": "head",
+        "coords": [
+          179,
+          275,
+          226,
+          341
+        ]
+      },
+      {
+        "class_name": "head",
+        "coords": [
+          368,
+          365,
+          405,
+          402
+        ]
+      },
+      {
+        "class_name": "head",
+        "coords": [
+          698,
+          351,
+          728,
+          392
+        ]
+      },
+      {
+        "class_name": "head",
+        "coords": [
+          989,
+          388,
+          1008,
+          411
+        ]
+      },
+      {
+        "class_name": "gloves",
+        "coords": [
+          109,
+          468,
+          139,
+          513
+        ]
+      },
+      {
+        "class_name": "gloves",
+        "coords": [
+          250,
+          470,
+          281,
+          518
+        ]
+      },
+      {
+        "class_name": "gloves",
+        "coords": [
+          446,
+          488,
+          464,
+          521
+        ]
+      },
+      {
+        "class_name": "gloves",
+        "coords": [
+          338,
+          483,
+          354,
+          503
+        ]
+      },
+      {
+        "class_name": "helmet",
+        "coords": [
+          168,
+          264,
+          239,
+          306
+        ]
+      },
+      {
+        "class_name": "shoes",
+        "coords": [
+          138,
+          613,
+          178,
+          685
+        ]
+      },
+      {
+        "class_name": "shoes",
+        "coords": [
+          206,
+          612,
+          250,
+          683
+        ]
+      },
+      {
+        "class_name": "tools",
+        "coords": [
+          336,
+          631,
+          401,
+          655
+        ]
+      },
+      {
+        "class_name": "shoes",
+        "coords": [
+          383,
+          593,
+          412,
+          637
+        ]
+      },
+      {
+        "class_name": "shoes",
+        "coords": [
+          411,
+          578,
+          440,
+          631
+        ]
+      },
+      {
+        "class_name": "shoes",
+        "coords": [
+          714,
+          560,
+          753,
+          595
+        ]
+      },
+      {
+        "class_name": "shoes",
+        "coords": [
+          700,
+          566,
+          730,
+          592
+        ]
+      },
+      {
+        "class_name": "safety-vest",
+        "coords": [
+          978,
+          408,
+          1019,
+          462
+        ]
+      },
+      {
+        "class_name": "person",
+        "coords": [
+          108,
+          259,
+          280,
+          685
+        ]
+      },
+      {
+        "class_name": "person",
+        "coords": [
+          336,
+          365,
+          463,
+          637
+        ]
+      },
+      {
+        "class_name": "person",
+        "coords": [
+          691,
+          350,
+          754,
+          596
+        ]
+      },
+      {
+        "class_name": "person",
+        "coords": [
+          974,
+          386,
+          1022,
+          531
+        ]
+      }
+    ]
+  },
+  {
+    "image_file": "scene_03_pexels-photo-6857631.jpg",
+    "stem": "pexels-photo-6857631",
+    "boxes": [
+      {
+        "class_name": "face",
+        "coords": [
+          230,
+          297,
+          267,
+          333
+        ]
+      },
+      {
+        "class_name": "head",
+        "coords": [
+          222,
+          265,
+          271,
+          334
+        ]
+      },
+      {
+        "class_name": "face",
+        "coords": [
+          861,
+          262,
+          903,
+          309
+        ]
+      },
+      {
+        "class_name": "head",
+        "coords": [
+          846,
+          226,
+          909,
+          309
+        ]
+      },
+      {
+        "class_name": "gloves",
+        "coords": [
+          796,
+          483,
+          831,
+          515
+        ]
+      },
+      {
+        "class_name": "gloves",
+        "coords": [
+          941,
+          409,
+          979,
+          448
+        ]
+      },
+      {
+        "class_name": "gloves",
+        "coords": [
+          290,
+          463,
+          303,
+          482
+        ]
+      },
+      {
+        "class_name": "shoes",
+        "coords": [
+          267,
+          606,
+          318,
+          626
+        ]
+      },
+      {
+        "class_name": "shoes",
+        "coords": [
+          173,
+          591,
+          200,
+          621
+        ]
+      },
+      {
+        "class_name": "shoes",
+        "coords": [
+          877,
+          654,
+          936,
+          697
+        ]
+      },
+      {
+        "class_name": "shoes",
+        "coords": [
+          813,
+          672,
+          872,
+          702
+        ]
+      },
+      {
+        "class_name": "person",
+        "coords": [
+          162,
+          261,
+          318,
+          626
+        ]
+      },
+      {
+        "class_name": "person",
+        "coords": [
+          786,
+          226,
+          979,
+          703
+        ]
+      },
+      {
+        "class_name": "safety-suit",
+        "coords": [
+          785,
+          298,
+          959,
+          677
+        ]
+      },
+      {
+        "class_name": "safety-suit",
+        "coords": [
+          162,
+          301,
+          315,
+          599
+        ]
+      },
+      {
+        "class_name": "helmet",
+        "coords": [
+          222,
+          264,
+          271,
+          301
+        ]
+      },
+      {
+        "class_name": "helmet",
+        "coords": [
+          845,
+          226,
+          909,
+          271
+        ]
+      },
+      {
+        "class_name": "tools",
+        "coords": [
+          928,
+          431,
+          1008,
+          669
+        ]
+      },
+      {
+        "class_name": "tools",
+        "coords": [
+          726,
+          319,
+          909,
+          658
+        ]
+      },
+      {
+        "class_name": "tools",
+        "coords": [
+          127,
+          335,
+          241,
+          613
+        ]
+      },
+      {
+        "class_name": "tools",
+        "coords": [
+          289,
+          479,
+          339,
+          555
+        ]
+      }
+    ]
+  },
+  {
+    "image_file": "scene_04_pexels-photo-14367425.jpg",
+    "stem": "pexels-photo-14367425",
+    "boxes": [
+      {
+        "class_name": "head",
+        "coords": [
+          390,
+          603,
+          460,
+          701
+        ]
+      },
+      {
+        "class_name": "head",
+        "coords": [
+          767,
+          571,
+          839,
+          653
+        ]
+      },
+      {
+        "class_name": "helmet",
+        "coords": [
+          386,
+          599,
+          466,
+          650
+        ]
+      },
+      {
+        "class_name": "helmet",
+        "coords": [
+          751,
+          575,
+          841,
+          609
+        ]
+      },
+      {
+        "class_name": "ear-mufs",
+        "coords": [
+          428,
+          712,
+          491,
+          898
+        ]
+      },
+      {
+        "class_name": "ear-mufs",
+        "coords": [
+          754,
+          671,
+          909,
+          839
+        ]
+      },
+      {
+        "class_name": "gloves",
+        "coords": [
+          713,
+          851,
+          755,
+          895
+        ]
+      },
+      {
+        "class_name": "gloves",
+        "coords": [
+          410,
+          881,
+          452,
+          934
+        ]
+      },
+      {
+        "class_name": "gloves",
+        "coords": [
+          509,
+          761,
+          552,
+          804
+        ]
+      },
+      {
+        "class_name": "gloves",
+        "coords": [
+          704,
+          888,
+          731,
+          953
+        ]
+      },
+      {
+        "class_name": "face",
+        "coords": [
+          422,
+          656,
+          461,
+          697
+        ]
+      },
+      {
+        "class_name": "face",
+        "coords": [
+          769,
+          606,
+          790,
+          653
+        ]
+      },
+      {
+        "class_name": "ear",
+        "coords": [
+          786,
+          615,
+          795,
+          637
+        ]
+      },
+      {
+        "class_name": "ear",
+        "coords": [
+          408,
+          669,
+          419,
+          687
+        ]
+      },
+      {
+        "class_name": "tools",
+        "coords": [
+          240,
+          798,
+          526,
+          1070
+        ]
+      },
+      {
+        "class_name": "person",
+        "coords": [
+          361,
+          597,
+          568,
+          1080
+        ]
+      },
+      {
+        "class_name": "person",
+        "coords": [
+          701,
+          573,
+          908,
+          873
+        ]
+      }
+    ]
+  },
+  {
+    "image_file": "scene_05_pexels-photo-5493659.jpg",
+    "stem": "pexels-photo-5493659",
+    "boxes": [
+      {
+        "class_name": "head",
+        "coords": [
+          370,
+          216,
+          472,
+          382
+        ]
+      },
+      {
+        "class_name": "ear",
+        "coords": [
+          381,
+          297,
+          393,
+          326
+        ]
+      },
+      {
+        "class_name": "face-guard",
+        "coords": [
+          381,
+          285,
+          470,
+          374
+        ]
+      },
+      {
+        "class_name": "gloves",
+        "coords": [
+          585,
+          346,
+          642,
+          431
+        ]
+      },
+      {
+        "class_name": "gloves",
+        "coords": [
+          571,
+          466,
+          632,
+          521
+        ]
+      },
+      {
+        "class_name": "shoes",
+        "coords": [
+          288,
+          1070,
+          433,
+          1165
+        ]
+      },
+      {
+        "class_name": "shoes",
+        "coords": [
+          406,
+          1026,
+          535,
+          1092
+        ]
+      },
+      {
+        "class_name": "tools",
+        "coords": [
+          612,
+          287,
+          671,
+          527
+        ]
+      },
+      {
+        "class_name": "person",
+        "coords": [
+          287,
+          217,
+          642,
+          1185
+        ]
+      },
+      {
+        "class_name": "helmet",
+        "coords": [
+          371,
+          219,
+          472,
+          323
+        ]
+      }
+    ]
+  },
+  {
+    "image_file": "scene_06_pexels-photo-8961401.jpg",
+    "stem": "pexels-photo-8961401",
+    "boxes": [
+      {
+        "class_name": "head",
+        "coords": [
+          916,
+          171,
+          1092,
+          383
+        ]
+      },
+      {
+        "class_name": "face",
+        "coords": [
+          925,
+          284,
+          1024,
+          383
+        ]
+      },
+      {
+        "class_name": "gloves",
+        "coords": [
+          852,
+          652,
+          995,
+          730
+        ]
+      },
+      {
+        "class_name": "gloves",
+        "coords": [
+          726,
+          442,
+          813,
+          579
+        ]
+      },
+      {
+        "class_name": "person",
+        "coords": [
+          674,
+          170,
+          1104,
+          752
+        ]
+      },
+      {
+        "class_name": "tools",
+        "coords": [
+          701,
+          485,
+          853,
+          719
+        ]
+      },
+      {
+        "class_name": "helmet",
+        "coords": [
+          936,
+          172,
+          1088,
+          356
+        ]
+      }
+    ]
+  },
+  {
+    "image_file": "scene_07_pexels-photo-7023922.jpg",
+    "stem": "pexels-photo-7023922",
+    "boxes": [
+      {
+        "class_name": "face",
+        "coords": [
+          431,
+          191,
+          527,
+          312
+        ]
+      },
+      {
+        "class_name": "head",
+        "coords": [
+          385,
+          100,
+          548,
+          312
+        ]
+      },
+      {
+        "class_name": "gloves",
+        "coords": [
+          327,
+          524,
+          556,
+          706
+        ]
+      },
+      {
+        "class_name": "gloves",
+        "coords": [
+          494,
+          525,
+          644,
+          718
+        ]
+      },
+      {
+        "class_name": "shoes",
+        "coords": [
+          237,
+          662,
+          409,
+          770
+        ]
+      },
+      {
+        "class_name": "shoes",
+        "coords": [
+          348,
+          649,
+          525,
+          741
+        ]
+      },
+      {
+        "class_name": "glasses",
+        "coords": [
+          432,
+          191,
+          543,
+          270
+        ]
+      },
+      {
+        "class_name": "ear",
+        "coords": [
+          411,
+          193,
+          435,
+          244
+        ]
+      },
+      {
+        "class_name": "helmet",
+        "coords": [
+          404,
+          92,
+          574,
+          256
+        ]
+      },
+      {
+        "class_name": "person",
+        "coords": [
+          156,
+          96,
+          644,
+          769
+        ]
+      },
+      {
+        "class_name": "tools",
+        "coords": [
+          503,
+          640,
+          775,
+          750
+        ]
+      }
+    ]
+  },
+  {
+    "image_file": "scene_08_pexels-photo-8961624.jpg",
+    "stem": "pexels-photo-8961624",
+    "boxes": [
+      {
+        "class_name": "head",
+        "coords": [
+          579,
+          246,
+          702,
+          418
+        ]
+      },
+      {
+        "class_name": "head",
+        "coords": [
+          809,
+          293,
+          909,
+          449
+        ]
+      },
+      {
+        "class_name": "face",
+        "coords": [
+          824,
+          395,
+          903,
+          450
+        ]
+      },
+      {
+        "class_name": "ear",
+        "coords": [
+          598,
+          333,
+          619,
+          364
+        ]
+      },
+      {
+        "class_name": "helmet",
+        "coords": [
+          571,
+          245,
+          715,
+          364
+        ]
+      },
+      {
+        "class_name": "helmet",
+        "coords": [
+          803,
+          285,
+          920,
+          408
+        ]
+      },
+      {
+        "class_name": "glasses",
+        "coords": [
+          633,
+          342,
+          687,
+          376
+        ]
+      },
+      {
+        "class_name": "glasses",
+        "coords": [
+          825,
+          394,
+          904,
+          423
+        ]
+      },
+      {
+        "class_name": "person",
+        "coords": [
+          367,
+          245,
+          798,
+          933
+        ]
+      },
+      {
+        "class_name": "person",
+        "coords": [
+          705,
+          286,
+          1010,
+          689
+        ]
+      },
+      {
+        "class_name": "tools",
+        "coords": [
+          804,
+          699,
+          964,
+          757
+        ]
+      },
+      {
+        "class_name": "tools",
+        "coords": [
+          413,
+          659,
+          556,
+          715
+        ]
+      },
+      {
+        "class_name": "face-mask-medical",
+        "coords": [
+          587,
+          321,
+          692,
+          433
+        ]
+      },
+      {
+        "class_name": "gloves",
+        "coords": [
+          684,
+          543,
+          797,
+          622
+        ]
+      },
+      {
+        "class_name": "gloves",
+        "coords": [
+          709,
+          531,
+          797,
+          550
+        ]
+      },
+      {
+        "class_name": "gloves",
+        "coords": [
+          705,
+          624,
+          787,
+          677
+        ]
+      },
+      {
+        "class_name": "gloves",
+        "coords": [
+          938,
+          642,
+          1006,
+          688
+        ]
+      }
+    ]
+  },
+  {
+    "image_file": "scene_09_pexels-photo-17410693.jpg",
+    "stem": "pexels-photo-17410693",
+    "boxes": [
+      {
+        "class_name": "gloves",
+        "coords": [
+          770,
+          287,
+          802,
+          334
+        ]
+      },
+      {
+        "class_name": "gloves",
+        "coords": [
+          832,
+          341,
+          872,
+          390
+        ]
+      },
+      {
+        "class_name": "helmet",
+        "coords": [
+          822,
+          160,
+          900,
+          253
+        ]
+      },
+      {
+        "class_name": "tools",
+        "coords": [
+          764,
+          312,
+          925,
+          440
+        ]
+      },
+      {
+        "class_name": "shoes",
+        "coords": [
+          716,
+          514,
+          783,
+          557
+        ]
+      },
+      {
+        "class_name": "shoes",
+        "coords": [
+          852,
+          537,
+          889,
+          575
+        ]
+      },
+      {
+        "class_name": "person",
+        "coords": [
+          716,
+          162,
+          927,
+          575
+        ]
+      }
+    ]
+  },
+  {
+    "image_file": "scene_10_pexels-photo-10383595.jpg",
+    "stem": "pexels-photo-10383595",
+    "boxes": [
+      {
+        "class_name": "head",
+        "coords": [
+          174,
+          310,
+          352,
+          548
+        ]
+      },
+      {
+        "class_name": "head",
+        "coords": [
+          488,
+          155,
+          576,
+          244
+        ]
+      },
+      {
+        "class_name": "head",
+        "coords": [
+          616,
+          129,
+          663,
+          195
+        ]
+      },
+      {
+        "class_name": "head",
+        "coords": [
+          908,
+          117,
+          991,
+          197
+        ]
+      },
+      {
+        "class_name": "head",
+        "coords": [
+          1197,
+          89,
+          1278,
+          171
+        ]
+      },
+      {
+        "class_name": "face",
+        "coords": [
+          914,
+          145,
+          971,
+          201
+        ]
+      },
+      {
+        "class_name": "face",
+        "coords": [
+          1210,
+          120,
+          1266,
+          170
+        ]
+      },
+      {
+        "class_name": "face",
+        "coords": [
+          619,
+          145,
+          660,
+          192
+        ]
+      },
+      {
+        "class_name": "face",
+        "coords": [
+          507,
+          196,
+          569,
+          244
+        ]
+      },
+      {
+        "class_name": "face",
+        "coords": [
+          177,
+          420,
+          336,
+          553
+        ]
+      },
+      {
+        "class_name": "ear",
+        "coords": [
+          314,
+          443,
+          336,
+          494
+        ]
+      },
+      {
+        "class_name": "ear",
+        "coords": [
+          953,
+          148,
+          966,
+          170
+        ]
+      },
+      {
+        "class_name": "ear",
+        "coords": [
+          1259,
+          133,
+          1269,
+          152
+        ]
+      },
+      {
+        "class_name": "hands",
+        "coords": [
+          244,
+          854,
+          353,
+          933
+        ]
+      },
+      {
+        "class_name": "hands",
+        "coords": [
+          932,
+          264,
+          968,
+          299
+        ]
+      },
+      {
+        "class_name": "hands",
+        "coords": [
+          1244,
+          304,
+          1307,
+          340
+        ]
+      },
+      {
+        "class_name": "hands",
+        "coords": [
+          871,
+          303,
+          912,
+          332
+        ]
+      },
+      {
+        "class_name": "shoes",
+        "coords": [
+          929,
+          570,
+          1002,
+          606
         ]
       },
       {
         "class_name": "shoes",
         "coords": [
           999,
-          1547,
-          1075,
-          1660
+          548,
+          1051,
+          583
         ]
       },
       {
         "class_name": "shoes",
         "coords": [
-          1071,
-          1508,
-          1149,
-          1646
+          1112,
+          570,
+          1189,
+          594
         ]
       },
       {
         "class_name": "shoes",
         "coords": [
-          1861,
-          1461,
-          1963,
-          1552
+          1204,
+          584,
+          1256,
+          615
         ]
       },
       {
-        "class_name": "shoes",
+        "class_name": "foot",
         "coords": [
-          1826,
-          1476,
-          1903,
-          1544
+          935,
+          572,
+          1004,
+          602
         ]
       },
       {
-        "class_name": "safety-vest",
+        "class_name": "foot",
         "coords": [
-          2549,
+          1006,
+          550,
+          1044,
+          570
+        ]
+      },
+      {
+        "class_name": "foot",
+        "coords": [
+          1124,
+          565,
+          1183,
+          592
+        ]
+      },
+      {
+        "class_name": "gloves",
+        "coords": [
+          475,
+          371,
+          513,
+          403
+        ]
+      },
+      {
+        "class_name": "helmet",
+        "coords": [
+          483,
+          131,
+          588,
+          237
+        ]
+      },
+      {
+        "class_name": "person",
+        "coords": [
+          147,
+          310,
+          629,
+          933
+        ]
+      },
+      {
+        "class_name": "person",
+        "coords": [
+          439,
+          129,
+          657,
+          752
+        ]
+      },
+      {
+        "class_name": "person",
+        "coords": [
+          604,
+          135,
+          698,
+          418
+        ]
+      },
+      {
+        "class_name": "person",
+        "coords": [
+          872,
+          118,
           1065,
-          2657,
-          1204
+          611
         ]
       },
       {
         "class_name": "person",
         "coords": [
-          284,
-          675,
-          732,
-          1785
-        ]
-      },
-      {
-        "class_name": "person",
-        "coords": [
-          876,
-          953,
-          1209,
-          1660
-        ]
-      },
-      {
-        "class_name": "person",
-        "coords": [
-          1802,
-          914,
-          1966,
-          1554
-        ]
-      },
-      {
-        "class_name": "person",
-        "coords": [
-          2539,
-          1007,
-          2665,
-          1385
-        ]
-      }
-    ]
-  },
-  {
-    "image_file": "scene_2_pexels-photo-8961401.jpeg",
-    "stem": "pexels-photo-8961401",
-    "boxes": [
-      {
-        "class_name": "head",
-        "coords": [
-          5362,
-          1005,
-          6395,
-          2242
-        ]
-      },
-      {
-        "class_name": "face",
-        "coords": [
-          5415,
-          1664,
-          5996,
-          2246
-        ]
-      },
-      {
-        "class_name": "gloves",
-        "coords": [
-          4987,
-          3816,
-          5824,
-          4273
-        ]
-      },
-      {
-        "class_name": "gloves",
-        "coords": [
-          4249,
-          2588,
-          4763,
-          3388
-        ]
-      },
-      {
-        "class_name": "person",
-        "coords": [
-          3945,
-          1000,
-          6463,
-          4403
+          1121,
+          91,
+          1350,
+          614
         ]
       },
       {
         "class_name": "tools",
         "coords": [
-          4103,
-          2839,
-          4994,
-          4213
+          152,
+          861,
+          266,
+          933
         ]
       },
       {
-        "class_name": "helmet",
+        "class_name": "tools",
         "coords": [
-          5479,
-          1011,
-          6367,
-          2087
+          424,
+          333,
+          520,
+          387
+        ]
+      },
+      {
+        "class_name": "tools",
+        "coords": [
+          895,
+          225,
+          960,
+          304
         ]
       }
     ]
   },
   {
-    "image_file": "scene_3_pexels-photo-7023922.jpeg",
-    "stem": "pexels-photo-7023922",
+    "image_file": "scene_11_pexels-photo-8976842.jpg",
+    "stem": "pexels-photo-8976842",
     "boxes": [
+      {
+        "class_name": "head",
+        "coords": [
+          520,
+          190,
+          731,
+          507
+        ]
+      },
+      {
+        "class_name": "gloves",
+        "coords": [
+          79,
+          662,
+          245,
+          906
+        ]
+      },
+      {
+        "class_name": "safety-suit",
+        "coords": [
+          78,
+          312,
+          1000,
+          1197
+        ]
+      },
+      {
+        "class_name": "face-guard",
+        "coords": [
+          512,
+          189,
+          733,
+          506
+        ]
+      },
+      {
+        "class_name": "shoes",
+        "coords": [
+          310,
+          1193,
+          456,
+          1254
+        ]
+      },
+      {
+        "class_name": "tools",
+        "coords": [
+          213,
+          823,
+          408,
+          916
+        ]
+      },
+      {
+        "class_name": "gloves",
+        "coords": [
+          329,
+          808,
+          407,
+          906
+        ]
+      },
+      {
+        "class_name": "person",
+        "coords": [
+          78,
+          194,
+          999,
+          1203
+        ]
+      }
+    ]
+  },
+  {
+    "image_file": "scene_12_pexels-photo-6285412.jpg",
+    "stem": "pexels-photo-6285412",
+    "boxes": [
+      {
+        "class_name": "head",
+        "coords": [
+          359,
+          273,
+          603,
+          494
+        ]
+      },
       {
         "class_name": "face",
         "coords": [
-          1685,
-          749,
-          2063,
-          1222
+          452,
+          282,
+          601,
+          472
         ]
       },
       {
         "class_name": "head",
         "coords": [
-          1507,
-          391,
-          2142,
-          1222
+          740,
+          3,
+          986,
+          270
+        ]
+      },
+      {
+        "class_name": "face-mask-medical",
+        "coords": [
+          464,
+          397,
+          603,
+          498
         ]
       },
       {
         "class_name": "gloves",
         "coords": [
-          1279,
-          2049,
-          2174,
-          2761
+          713,
+          289,
+          807,
+          402
         ]
       },
       {
         "class_name": "gloves",
         "coords": [
-          1931,
-          2055,
-          2521,
-          2808
+          814,
+          426,
+          946,
+          513
         ]
       },
       {
-        "class_name": "shoes",
+        "class_name": "tools",
         "coords": [
-          930,
-          2589,
-          1602,
-          3012
+          653,
+          297,
+          757,
+          394
         ]
       },
       {
-        "class_name": "shoes",
+        "class_name": "medical-suit",
         "coords": [
-          1363,
-          2540,
-          2052,
-          2898
+          714,
+          6,
+          1400,
+          932
         ]
       },
       {
-        "class_name": "glasses",
+        "class_name": "face-guard",
         "coords": [
-          1690,
-          750,
-          2125,
-          1057
+          772,
+          162,
+          853,
+          238
+        ]
+      },
+      {
+        "class_name": "person",
+        "coords": [
+          342,
+          270,
+          1001,
+          933
+        ]
+      },
+      {
+        "class_name": "person",
+        "coords": [
+          714,
+          7,
+          1400,
+          933
+        ]
+      }
+    ]
+  },
+  {
+    "image_file": "scene_13_pexels-photo-16750116.jpg",
+    "stem": "pexels-photo-16750116",
+    "boxes": [
+      {
+        "class_name": "head",
+        "coords": [
+          400,
+          394,
+          512,
+          557
+        ]
+      },
+      {
+        "class_name": "face",
+        "coords": [
+          413,
+          459,
+          504,
+          555
         ]
       },
       {
         "class_name": "ear",
         "coords": [
-          1609,
-          758,
-          1701,
-          955
+          502,
+          482,
+          511,
+          519
+        ]
+      },
+      {
+        "class_name": "ear",
+        "coords": [
+          400,
+          495,
+          419,
+          528
+        ]
+      },
+      {
+        "class_name": "hands",
+        "coords": [
+          429,
+          711,
+          495,
+          806
+        ]
+      },
+      {
+        "class_name": "safety-suit",
+        "coords": [
+          282,
+          542,
+          625,
+          1272
+        ]
+      },
+      {
+        "class_name": "shoes",
+        "coords": [
+          327,
+          1114,
+          406,
+          1229
+        ]
+      },
+      {
+        "class_name": "shoes",
+        "coords": [
+          461,
+          1253,
+          607,
+          1324
         ]
       },
       {
         "class_name": "helmet",
         "coords": [
-          1582,
+          392,
+          394,
+          518,
+          492
+        ]
+      },
+      {
+        "class_name": "tools",
+        "coords": [
+          411,
+          551,
+          563,
+          703
+        ]
+      },
+      {
+        "class_name": "person",
+        "coords": [
+          282,
+          394,
+          625,
+          1324
+        ]
+      }
+    ]
+  },
+  {
+    "image_file": "scene_14_pexels-photo-7594633.jpg",
+    "stem": "pexels-photo-7594633",
+    "boxes": [
+      {
+        "class_name": "safety-suit",
+        "coords": [
+          392,
+          644,
+          449,
+          727
+        ]
+      },
+      {
+        "class_name": "helmet",
+        "coords": [
+          382,
+          647,
+          395,
+          666
+        ]
+      },
+      {
+        "class_name": "tools",
+        "coords": [
+          385,
+          664,
+          399,
+          713
+        ]
+      },
+      {
+        "class_name": "person",
+        "coords": [
+          381,
+          641,
+          451,
+          729
+        ]
+      }
+    ]
+  },
+  {
+    "image_file": "scene_15_pexels-photo-4421493.jpg",
+    "stem": "pexels-photo-4421493",
+    "boxes": [
+      {
+        "class_name": "gloves",
+        "coords": [
+          443,
+          466,
+          583,
+          606
+        ]
+      },
+      {
+        "class_name": "gloves",
+        "coords": [
+          274,
+          448,
+          434,
+          587
+        ]
+      },
+      {
+        "class_name": "gloves",
+        "coords": [
+          229,
+          204,
+          429,
+          350
+        ]
+      },
+      {
+        "class_name": "face-mask-medical",
+        "coords": [
+          686,
+          299,
+          860,
+          476
+        ]
+      },
+      {
+        "class_name": "head",
+        "coords": [
+          651,
+          133,
+          982,
+          457
+        ]
+      },
+      {
+        "class_name": "tools",
+        "coords": [
+          196,
+          47,
+          380,
+          464
+        ]
+      },
+      {
+        "class_name": "tools",
+        "coords": [
+          388,
+          416,
+          478,
+          530
+        ]
+      },
+      {
+        "class_name": "tools",
+        "coords": [
+          427,
+          501,
+          614,
+          528
+        ]
+      },
+      {
+        "class_name": "medical-suit",
+        "coords": [
+          768,
+          333,
+          1267,
+          791
+        ]
+      },
+      {
+        "class_name": "person",
+        "coords": [
+          465,
+          112,
+          1241,
+          793
+        ]
+      },
+      {
+        "class_name": "person",
+        "coords": [
+          0,
+          0,
+          456,
+          908
+        ]
+      }
+    ]
+  },
+  {
+    "image_file": "scene_16_pexels-photo-4981770.jpg",
+    "stem": "pexels-photo-4981770",
+    "boxes": [
+      {
+        "class_name": "face",
+        "coords": [
+          414,
+          194,
+          476,
+          274
+        ]
+      },
+      {
+        "class_name": "ear",
+        "coords": [
+          476,
+          222,
+          482,
+          246
+        ]
+      },
+      {
+        "class_name": "ear",
+        "coords": [
+          406,
+          224,
+          416,
+          246
+        ]
+      },
+      {
+        "class_name": "head",
+        "coords": [
+          404,
+          191,
+          483,
+          269
+        ]
+      },
+      {
+        "class_name": "gloves",
+        "coords": [
+          533,
+          154,
+          583,
+          254
+        ]
+      },
+      {
+        "class_name": "gloves",
+        "coords": [
+          343,
+          148,
+          405,
+          238
+        ]
+      },
+      {
+        "class_name": "person",
+        "coords": [
+          303,
+          148,
+          584,
+          977
+        ]
+      },
+      {
+        "class_name": "tools",
+        "coords": [
+          532,
+          160,
+          625,
+          217
+        ]
+      },
+      {
+        "class_name": "safety-suit",
+        "coords": [
+          344,
+          230,
+          539,
+          915
+        ]
+      },
+      {
+        "class_name": "glasses",
+        "coords": [
+          407,
+          203,
+          479,
+          226
+        ]
+      },
+      {
+        "class_name": "shoes",
+        "coords": [
+          429,
+          890,
+          545,
+          965
+        ]
+      },
+      {
+        "class_name": "shoes",
+        "coords": [
+          338,
+          910,
+          465,
+          987
+        ]
+      }
+    ]
+  },
+  {
+    "image_file": "scene_17_pexels-photo-14539151.jpg",
+    "stem": "pexels-photo-14539151",
+    "boxes": [
+      {
+        "class_name": "head",
+        "coords": [
+          448,
+          343,
+          545,
+          429
+        ]
+      },
+      {
+        "class_name": "face",
+        "coords": [
+          463,
+          367,
+          542,
+          428
+        ]
+      },
+      {
+        "class_name": "gloves",
+        "coords": [
+          439,
+          421,
+          535,
+          501
+        ]
+      },
+      {
+        "class_name": "face-guard",
+        "coords": [
+          420,
+          247,
+          614,
+          366
+        ]
+      },
+      {
+        "class_name": "tools",
+        "coords": [
+          436,
+          417,
+          700,
+          520
+        ]
+      },
+      {
+        "class_name": "person",
+        "coords": [
+          292,
+          331,
+          674,
+          915
+        ]
+      }
+    ]
+  },
+  {
+    "image_file": "scene_18_pexels-photo-8411437.jpg",
+    "stem": "pexels-photo-8411437",
+    "boxes": [
+      {
+        "class_name": "gloves",
+        "coords": [
+          387,
+          1084,
+          645,
+          1357
+        ]
+      },
+      {
+        "class_name": "gloves",
+        "coords": [
+          507,
+          1034,
+          586,
+          1122
+        ]
+      },
+      {
+        "class_name": "face-guard",
+        "coords": [
+          371,
+          60,
+          816,
+          574
+        ]
+      },
+      {
+        "class_name": "tools",
+        "coords": [
+          266,
+          1106,
+          430,
+          1236
+        ]
+      },
+      {
+        "class_name": "head",
+        "coords": [
+          494,
+          19,
+          780,
+          422
+        ]
+      },
+      {
+        "class_name": "person",
+        "coords": [
+          372,
+          4,
+          934,
+          1400
+        ]
+      }
+    ]
+  },
+  {
+    "image_file": "scene_19_pexels-photo-13820151.jpg",
+    "stem": "pexels-photo-13820151",
+    "boxes": [
+      {
+        "class_name": "head",
+        "coords": [
+          440,
+          329,
+          491,
+          398
+        ]
+      },
+      {
+        "class_name": "head",
+        "coords": [
+          664,
+          346,
+          723,
+          412
+        ]
+      },
+      {
+        "class_name": "hands",
+        "coords": [
+          617,
+          586,
+          641,
+          615
+        ]
+      },
+      {
+        "class_name": "hands",
+        "coords": [
+          743,
+          593,
+          763,
+          616
+        ]
+      },
+      {
+        "class_name": "gloves",
+        "coords": [
+          537,
+          568,
+          559,
+          615
+        ]
+      },
+      {
+        "class_name": "gloves",
+        "coords": [
+          385,
+          570,
+          411,
+          608
+        ]
+      },
+      {
+        "class_name": "ear",
+        "coords": [
+          482,
+          363,
+          490,
+          381
+        ]
+      },
+      {
+        "class_name": "ear",
+        "coords": [
+          443,
+          370,
+          451,
+          385
+        ]
+      },
+      {
+        "class_name": "shoes",
+        "coords": [
+          473,
+          752,
+          539,
+          784
+        ]
+      },
+      {
+        "class_name": "person",
+        "coords": [
+          378,
+          335,
+          560,
+          784
+        ]
+      },
+      {
+        "class_name": "person",
+        "coords": [
+          614,
+          347,
+          774,
+          799
+        ]
+      },
+      {
+        "class_name": "tools",
+        "coords": [
+          366,
+          590,
+          422,
+          624
+        ]
+      },
+      {
+        "class_name": "safety-vest",
+        "coords": [
+          615,
+          413,
+          769,
+          619
+        ]
+      }
+    ]
+  },
+  {
+    "image_file": "scene_20_pexels-photo-12555018.jpg",
+    "stem": "pexels-photo-12555018",
+    "boxes": [
+      {
+        "class_name": "head",
+        "coords": [
+          241,
+          173,
+          364,
+          332
+        ]
+      },
+      {
+        "class_name": "head",
+        "coords": [
+          509,
+          217,
+          628,
+          379
+        ]
+      },
+      {
+        "class_name": "head",
+        "coords": [
+          778,
+          224,
+          899,
+          396
+        ]
+      },
+      {
+        "class_name": "head",
+        "coords": [
+          1005,
+          174,
+          1108,
+          297
+        ]
+      },
+      {
+        "class_name": "hands",
+        "coords": [
+          190,
+          704,
+          250,
+          780
+        ]
+      },
+      {
+        "class_name": "hands",
+        "coords": [
+          367,
+          699,
+          431,
+          776
+        ]
+      },
+      {
+        "class_name": "hands",
+        "coords": [
+          519,
+          656,
+          595,
+          734
+        ]
+      },
+      {
+        "class_name": "hands",
+        "coords": [
+          546,
+          700,
+          616,
+          786
+        ]
+      },
+      {
+        "class_name": "hands",
+        "coords": [
+          709,
+          721,
+          767,
+          805
+        ]
+      },
+      {
+        "class_name": "hands",
+        "coords": [
+          914,
+          715,
+          971,
+          785
+        ]
+      },
+      {
+        "class_name": "hands",
+        "coords": [
+          967,
+          675,
+          992,
+          737
+        ]
+      },
+      {
+        "class_name": "hands",
+        "coords": [
+          1172,
+          638,
+          1219,
+          734
+        ]
+      },
+      {
+        "class_name": "face",
+        "coords": [
+          258,
+          234,
+          346,
+          331
+        ]
+      },
+      {
+        "class_name": "face",
+        "coords": [
+          531,
+          302,
+          610,
+          379
+        ]
+      },
+      {
+        "class_name": "face",
+        "coords": [
+          796,
+          303,
+          880,
+          394
+        ]
+      },
+      {
+        "class_name": "face",
+        "coords": [
+          1015,
+          209,
+          1098,
+          297
+        ]
+      },
+      {
+        "class_name": "ear",
+        "coords": [
+          1094,
+          231,
+          1109,
+          261
+        ]
+      },
+      {
+        "class_name": "ear",
+        "coords": [
+          1005,
+          229,
+          1019,
+          261
+        ]
+      },
+      {
+        "class_name": "ear",
+        "coords": [
+          778,
+          322,
+          794,
+          358
+        ]
+      },
+      {
+        "class_name": "ear",
+        "coords": [
+          873,
+          325,
+          890,
+          361
+        ]
+      },
+      {
+        "class_name": "ear",
+        "coords": [
+          607,
+          306,
+          616,
+          336
+        ]
+      },
+      {
+        "class_name": "ear",
+        "coords": [
+          522,
+          313,
+          536,
+          342
+        ]
+      },
+      {
+        "class_name": "ear",
+        "coords": [
+          252,
+          259,
+          265,
+          293
+        ]
+      },
+      {
+        "class_name": "ear",
+        "coords": [
+          340,
+          260,
+          355,
+          294
+        ]
+      },
+      {
+        "class_name": "person",
+        "coords": [
+          163,
+          172,
+          460,
+          927
+        ]
+      },
+      {
+        "class_name": "person",
+        "coords": [
+          446,
+          215,
+          710,
+          927
+        ]
+      },
+      {
+        "class_name": "person",
+        "coords": [
+          686,
+          224,
+          992,
+          927
+        ]
+      },
+      {
+        "class_name": "person",
+        "coords": [
+          940,
+          174,
+          1227,
+          927
+        ]
+      },
+      {
+        "class_name": "tools",
+        "coords": [
+          184,
+          747,
+          258,
+          780
+        ]
+      },
+      {
+        "class_name": "tools",
+        "coords": [
+          583,
+          749,
+          623,
+          797
+        ]
+      },
+      {
+        "class_name": "tools",
+        "coords": [
+          380,
+          744,
+          444,
+          767
+        ]
+      },
+      {
+        "class_name": "tools",
+        "coords": [
+          681,
+          767,
+          769,
+          859
+        ]
+      },
+      {
+        "class_name": "tools",
+        "coords": [
+          968,
+          639,
+          999,
+          923
+        ]
+      },
+      {
+        "class_name": "helmet",
+        "coords": [
+          240,
+          171,
           362,
-          2245,
+          261
+        ]
+      },
+      {
+        "class_name": "helmet",
+        "coords": [
+          509,
+          217,
+          628,
+          304
+        ]
+      },
+      {
+        "class_name": "helmet",
+        "coords": [
+          776,
+          223,
+          898,
+          307
+        ]
+      }
+    ]
+  },
+  {
+    "image_file": "scene_21_pexels-photo-18355812.jpg",
+    "stem": "pexels-photo-18355812",
+    "boxes": [
+      {
+        "class_name": "head",
+        "coords": [
+          699,
+          380,
+          761,
+          454
+        ]
+      },
+      {
+        "class_name": "face",
+        "coords": [
+          718,
+          413,
+          748,
+          452
+        ]
+      },
+      {
+        "class_name": "face",
+        "coords": [
+          716,
+          601,
+          757,
+          638
+        ]
+      },
+      {
+        "class_name": "head",
+        "coords": [
+          708,
+          558,
+          762,
+          638
+        ]
+      },
+      {
+        "class_name": "hands",
+        "coords": [
+          680,
+          539,
+          708,
+          573
+        ]
+      },
+      {
+        "class_name": "ear",
+        "coords": [
+          725,
+          405,
+          737,
+          415
+        ]
+      },
+      {
+        "class_name": "helmet",
+        "coords": [
+          713,
+          382,
+          759,
+          433
+        ]
+      },
+      {
+        "class_name": "helmet",
+        "coords": [
+          709,
+          557,
+          771,
+          614
+        ]
+      },
+      {
+        "class_name": "tools",
+        "coords": [
+          686,
+          486,
+          828,
+          571
+        ]
+      },
+      {
+        "class_name": "person",
+        "coords": [
+          687,
+          556,
+          787,
+          701
+        ]
+      },
+      {
+        "class_name": "person",
+        "coords": [
+          578,
+          380,
+          760,
+          691
+        ]
+      }
+    ]
+  },
+  {
+    "image_file": "scene_22_pexels-photo-5059647.jpg",
+    "stem": "pexels-photo-5059647",
+    "boxes": [
+      {
+        "class_name": "face",
+        "coords": [
+          657,
+          309,
+          742,
+          411
+        ]
+      },
+      {
+        "class_name": "head",
+        "coords": [
+          635,
+          112,
+          840,
+          448
+        ]
+      },
+      {
+        "class_name": "hands",
+        "coords": [
+          520,
+          588,
+          643,
+          739
+        ]
+      },
+      {
+        "class_name": "hands",
+        "coords": [
+          311,
+          578,
+          450,
+          751
+        ]
+      },
+      {
+        "class_name": "ear-mufs",
+        "coords": [
+          619,
+          175,
+          833,
+          311
+        ]
+      },
+      {
+        "class_name": "face-guard",
+        "coords": [
+          477,
+          292,
+          671,
+          453
+        ]
+      },
+      {
+        "class_name": "tools",
+        "coords": [
+          665,
+          888,
+          822,
+          1007
+        ]
+      },
+      {
+        "class_name": "tools",
+        "coords": [
+          296,
+          658,
+          612,
+          831
+        ]
+      },
+      {
+        "class_name": "person",
+        "coords": [
+          0,
+          0,
+          867,
+          1125
+        ]
+      }
+    ]
+  },
+  {
+    "image_file": "scene_23_pexels-photo-13408861.jpg",
+    "stem": "pexels-photo-13408861",
+    "boxes": [
+      {
+        "class_name": "head",
+        "coords": [
+          272,
+          655,
+          364,
+          750
+        ]
+      },
+      {
+        "class_name": "head",
+        "coords": [
+          505,
+          669,
+          549,
+          745
+        ]
+      },
+      {
+        "class_name": "hands",
+        "coords": [
+          568,
+          843,
+          591,
+          884
+        ]
+      },
+      {
+        "class_name": "hands",
+        "coords": [
+          480,
+          766,
+          498,
+          796
+        ]
+      },
+      {
+        "class_name": "hands",
+        "coords": [
+          336,
+          690,
+          373,
+          737
+        ]
+      },
+      {
+        "class_name": "hands",
+        "coords": [
+          355,
+          712,
+          399,
+          780
+        ]
+      },
+      {
+        "class_name": "head",
+        "coords": [
+          605,
+          714,
+          637,
+          770
+        ]
+      },
+      {
+        "class_name": "face",
+        "coords": [
+          297,
+          676,
+          351,
+          750
+        ]
+      },
+      {
+        "class_name": "face",
+        "coords": [
+          510,
+          687,
+          544,
+          736
+        ]
+      },
+      {
+        "class_name": "face",
+        "coords": [
+          608,
+          726,
+          635,
+          768
+        ]
+      },
+      {
+        "class_name": "ear",
+        "coords": [
+          292,
+          707,
+          300,
+          720
+        ]
+      },
+      {
+        "class_name": "ear",
+        "coords": [
+          542,
+          694,
+          548,
+          711
+        ]
+      },
+      {
+        "class_name": "glasses",
+        "coords": [
+          307,
+          694,
+          342,
+          718
+        ]
+      },
+      {
+        "class_name": "tools",
+        "coords": [
+          437,
+          755,
+          500,
+          1048
+        ]
+      },
+      {
+        "class_name": "safety-vest",
+        "coords": [
+          486,
+          722,
+          581,
+          856
+        ]
+      },
+      {
+        "class_name": "shoes",
+        "coords": [
+          192,
+          1244,
+          260,
+          1313
+        ]
+      },
+      {
+        "class_name": "shoes",
+        "coords": [
+          293,
+          1221,
+          389,
+          1295
+        ]
+      },
+      {
+        "class_name": "shoes",
+        "coords": [
+          540,
+          982,
+          565,
+          1027
+        ]
+      },
+      {
+        "class_name": "shoes",
+        "coords": [
+          499,
+          1014,
+          543,
+          1040
+        ]
+      },
+      {
+        "class_name": "person",
+        "coords": [
+          460,
+          667,
+          596,
+          1038
+        ]
+      },
+      {
+        "class_name": "person",
+        "coords": [
+          574,
+          703,
+          652,
           1001
         ]
       },
       {
         "class_name": "person",
         "coords": [
-          613,
-          377,
-          2518,
-          3007
-        ]
-      },
-      {
-        "class_name": "tools",
-        "coords": [
-          1969,
-          2502,
-          3031,
-          2934
+          192,
+          655,
+          398,
+          1303
         ]
       }
     ]
   },
   {
-    "image_file": "scene_4_pexels-photo-13944023.jpeg",
-    "stem": "pexels-photo-13944023",
+    "image_file": "scene_24_pexels-photo-4575148.jpg",
+    "stem": "pexels-photo-4575148",
     "boxes": [
       {
-        "class_name": "gloves",
+        "class_name": "head",
         "coords": [
-          1705,
-          929,
-          2125,
-          1328
+          691,
+          318,
+          761,
+          411
         ]
       },
       {
-        "class_name": "gloves",
+        "class_name": "head",
         "coords": [
-          2538,
-          528,
-          2843,
-          990
-        ]
-      },
-      {
-        "class_name": "gloves",
-        "coords": [
-          1010,
+          1029,
           434,
-          1279,
-          774
+          1106,
+          548
         ]
       },
-      {
-        "class_name": "safety-vest",
-        "coords": [
-          2329,
-          0,
-          3830,
-          1399
-        ]
-      },
-      {
-        "class_name": "tools",
-        "coords": [
-          1023,
-          538,
-          2430,
-          1493
-        ]
-      },
-      {
-        "class_name": "person",
-        "coords": [
-          2324,
-          0,
-          3955,
-          2720
-        ]
-      },
-      {
-        "class_name": "person",
-        "coords": [
-          0,
-          0,
-          2138,
-          2690
-        ]
-      }
-    ]
-  },
-  {
-    "image_file": "scene_5_pexels-photo-8961394.jpeg",
-    "stem": "pexels-photo-8961394",
-    "boxes": [
       {
         "class_name": "head",
         "coords": [
-          2436,
-          468,
-          4077,
-          2649
+          281,
+          87,
+          322,
+          127
         ]
       },
       {
-        "class_name": "face",
+        "class_name": "head",
         "coords": [
-          2724,
-          1514,
-          3927,
-          2636
+          12,
+          378,
+          90,
+          461
         ]
       },
       {
         "class_name": "ear",
         "coords": [
-          3862,
-          1467,
-          4056,
-          1927
-        ]
-      },
-      {
-        "class_name": "gloves",
-        "coords": [
-          2064,
-          4047,
-          3375,
-          5208
-        ]
-      },
-      {
-        "class_name": "gloves",
-        "coords": [
-          1715,
-          3973,
-          2477,
-          5190
-        ]
-      },
-      {
-        "class_name": "glasses",
-        "coords": [
-          2629,
-          1537,
-          3881,
-          1995
-        ]
-      },
-      {
-        "class_name": "person",
-        "coords": [
-          1721,
-          482,
-          5699,
-          4891
-        ]
-      },
-      {
-        "class_name": "tools",
-        "coords": [
-          638,
-          4598,
-          1734,
-          5011
-        ]
-      },
-      {
-        "class_name": "helmet",
-        "coords": [
-          2391,
-          473,
-          3972,
-          1733
-        ]
-      }
-    ]
-  },
-  {
-    "image_file": "scene_6_pexels-photo-14053428.jpeg",
-    "stem": "pexels-photo-14053428",
-    "boxes": [
-      {
-        "class_name": "head",
-        "coords": [
-          1861,
-          1229,
-          2273,
-          1706
-        ]
-      },
-      {
-        "class_name": "head",
-        "coords": [
-          2721,
-          1347,
-          2967,
-          1622
+          739,
+          363,
+          754,
+          384
         ]
       },
       {
         "class_name": "hands",
         "coords": [
-          2397,
-          2812,
-          2631,
-          3114
+          192,
+          562,
+          231,
+          588
         ]
       },
       {
         "class_name": "hands",
         "coords": [
-          295,
-          2302,
-          459,
-          2443
+          734,
+          598,
+          769,
+          660
         ]
       },
       {
-        "class_name": "ear",
+        "class_name": "hands",
         "coords": [
-          2216,
-          1467,
-          2271,
-          1609
+          611,
+          555,
+          626,
+          585
         ]
       },
       {
-        "class_name": "ear",
+        "class_name": "hands",
         "coords": [
-          1867,
-          1455,
-          1922,
-          1613
+          1053,
+          658,
+          1085,
+          681
         ]
       },
       {
-        "class_name": "ear",
+        "class_name": "hands",
         "coords": [
-          107,
-          1546,
-          147,
-          1637
+          962,
+          650,
+          991,
+          689
         ]
       },
       {
-        "class_name": "ear",
+        "class_name": "hands",
         "coords": [
-          2735,
-          1471,
-          2781,
-          1558
+          991,
+          40,
+          1008,
+          56
         ]
       },
       {
-        "class_name": "safety-vest",
+        "class_name": "hands",
         "coords": [
-          2643,
-          1625,
-          3238,
-          2412
-        ]
-      },
-      {
-        "class_name": "safety-vest",
-        "coords": [
-          1563,
-          1709,
-          2453,
-          3097
-        ]
-      },
-      {
-        "class_name": "safety-vest",
-        "coords": [
-          1,
-          1717,
-          352,
-          2343
-        ]
-      },
-      {
-        "class_name": "safety-vest",
-        "coords": [
-          1138,
-          1792,
-          1483,
-          2441
+          925,
+          51,
+          938,
+          69
         ]
       },
       {
         "class_name": "shoes",
         "coords": [
-          3055,
-          2829,
-          3248,
-          2947
+          301,
+          305,
+          342,
+          328
+        ]
+      },
+      {
+        "class_name": "shoes",
+        "coords": [
+          675,
+          750,
+          731,
+          805
+        ]
+      },
+      {
+        "class_name": "shoes",
+        "coords": [
+          932,
+          128,
+          945,
+          145
+        ]
+      },
+      {
+        "class_name": "shoes",
+        "coords": [
+          956,
+          125,
+          978,
+          141
+        ]
+      },
+      {
+        "class_name": "shoes",
+        "coords": [
+          35,
+          739,
+          95,
+          809
         ]
       },
       {
         "class_name": "tools",
         "coords": [
-          2092,
-          2018,
-          2777,
-          3448
+          306,
+          227,
+          419,
+          318
         ]
       },
       {
         "class_name": "tools",
         "coords": [
-          343,
-          2235,
-          829,
-          3371
+          738,
+          643,
+          796,
+          816
         ]
       },
       {
         "class_name": "tools",
         "coords": [
-          3630,
-          1654,
-          4399,
-          1852
+          732,
+          640,
+          1249,
+          712
         ]
       },
       {
-        "class_name": "helmet",
+        "class_name": "tools",
         "coords": [
-          3951,
-          1543,
-          4176,
-          1680
+          37,
+          528,
+          464,
+          670
+        ]
+      },
+      {
+        "class_name": "tools",
+        "coords": [
+          1125,
+          18,
+          1152,
+          125
+        ]
+      },
+      {
+        "class_name": "tools",
+        "coords": [
+          714,
+          867,
+          797,
+          933
+        ]
+      },
+      {
+        "class_name": "safety-vest",
+        "coords": [
+          616,
+          385,
+          774,
+          623
+        ]
+      },
+      {
+        "class_name": "safety-vest",
+        "coords": [
+          1027,
+          520,
+          1189,
+          744
+        ]
+      },
+      {
+        "class_name": "safety-vest",
+        "coords": [
+          936,
+          0,
+          986,
+          54
+        ]
+      },
+      {
+        "class_name": "safety-vest",
+        "coords": [
+          1190,
+          0,
+          1239,
+          46
+        ]
+      },
+      {
+        "class_name": "safety-vest",
+        "coords": [
+          214,
+          105,
+          313,
+          243
+        ]
+      },
+      {
+        "class_name": "safety-vest",
+        "coords": [
+          0,
+          452,
+          89,
+          620
+        ]
+      },
+      {
+        "class_name": "shoes",
+        "coords": [
+          1177,
+          108,
+          1206,
+          124
         ]
       },
       {
         "class_name": "person",
         "coords": [
-          2540,
-          1328,
-          3264,
-          3456
+          594,
+          304,
+          777,
+          810
         ]
       },
       {
         "class_name": "person",
         "coords": [
-          1540,
-          1182,
-          2648,
-          3456
+          976,
+          440,
+          1196,
+          845
         ]
       },
       {
         "class_name": "person",
         "coords": [
-          1,
+          919,
+          0,
+          1013,
+          144
+        ]
+      },
+      {
+        "class_name": "person",
+        "coords": [
+          1180,
+          0,
+          1243,
+          121
+        ]
+      },
+      {
+        "class_name": "person",
+        "coords": [
+          200,
+          73,
+          339,
+          330
+        ]
+      },
+      {
+        "class_name": "person",
+        "coords": [
+          0,
+          378,
+          234,
+          819
+        ]
+      }
+    ]
+  },
+  {
+    "image_file": "scene_25_pexels-photo-8820167.jpg",
+    "stem": "pexels-photo-8820167",
+    "boxes": [
+      {
+        "class_name": "head",
+        "coords": [
+          957,
+          348,
+          1101,
+          519
+        ]
+      },
+      {
+        "class_name": "face",
+        "coords": [
+          957,
+          445,
+          1059,
+          520
+        ]
+      },
+      {
+        "class_name": "head",
+        "coords": [
+          773,
+          303,
+          916,
+          484
+        ]
+      },
+      {
+        "class_name": "face",
+        "coords": [
+          790,
+          400,
+          893,
+          483
+        ]
+      },
+      {
+        "class_name": "ear",
+        "coords": [
+          953,
+          417,
+          976,
+          451
+        ]
+      },
+      {
+        "class_name": "ear",
+        "coords": [
+          816,
+          392,
+          837,
+          412
+        ]
+      },
+      {
+        "class_name": "hands",
+        "coords": [
+          911,
+          773,
+          1002,
+          814
+        ]
+      },
+      {
+        "class_name": "hands",
+        "coords": [
+          981,
+          775,
+          1061,
+          808
+        ]
+      },
+      {
+        "class_name": "gloves",
+        "coords": [
+          118,
+          538,
+          377,
+          821
+        ]
+      },
+      {
+        "class_name": "gloves",
+        "coords": [
+          267,
+          3,
+          460,
+          100
+        ]
+      },
+      {
+        "class_name": "gloves",
+        "coords": [
+          908,
+          786,
+          959,
+          822
+        ]
+      },
+      {
+        "class_name": "person",
+        "coords": [
+          363,
+          304,
+          940,
+          754
+        ]
+      },
+      {
+        "class_name": "person",
+        "coords": [
+          788,
+          349,
+          1101,
+          814
+        ]
+      },
+      {
+        "class_name": "tools",
+        "coords": [
+          0,
+          31,
+          835,
+          932
+        ]
+      },
+      {
+        "class_name": "tools",
+        "coords": [
+          997,
+          786,
+          1152,
+          855
+        ]
+      },
+      {
+        "class_name": "person",
+        "coords": [
+          117,
+          0,
           1400,
-          459,
-          3409
+          933
+        ]
+      }
+    ]
+  },
+  {
+    "image_file": "scene_26_pexels-photo-7728368.jpg",
+    "stem": "pexels-photo-7728368",
+    "boxes": [
+      {
+        "class_name": "face",
+        "coords": [
+          776,
+          201,
+          880,
+          325
+        ]
+      },
+      {
+        "class_name": "head",
+        "coords": [
+          763,
+          147,
+          891,
+          326
+        ]
+      },
+      {
+        "class_name": "gloves",
+        "coords": [
+          674,
+          526,
+          766,
+          601
+        ]
+      },
+      {
+        "class_name": "gloves",
+        "coords": [
+          705,
+          497,
+          765,
+          551
+        ]
+      },
+      {
+        "class_name": "glasses",
+        "coords": [
+          776,
+          226,
+          858,
+          277
+        ]
+      },
+      {
+        "class_name": "ear",
+        "coords": [
+          865,
+          214,
+          887,
+          255
+        ]
+      },
+      {
+        "class_name": "tools",
+        "coords": [
+          615,
+          572,
+          697,
+          664
+        ]
+      },
+      {
+        "class_name": "person",
+        "coords": [
+          676,
+          150,
+          1034,
+          776
         ]
       }
     ]
