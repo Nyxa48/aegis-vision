@@ -44,12 +44,12 @@ MAX_SAMPLES_PER_CLASS = 1200
 
 # 4. HSV RENK MASKELEME ARALIKLARI (Sarı/Yeşil, Turuncu, Kırmızı, Mavi, Beyaz Önlük/Baret)
 PPE_HSV_RANGES = {
-    "yellow_green": (np.array([20, 85, 85]), np.array([45, 255, 255])),
-    "orange":       (np.array([8, 100, 95]), np.array([19, 255, 255])),
-    "red_low":      (np.array([0, 100, 85]), np.array([8, 255, 255])),
-    "red_high":     (np.array([165, 100, 85]), np.array([179, 255, 255])),
-    "blue":         (np.array([95, 80, 75]), np.array([135, 255, 255])),
-    "white":        (np.array([0, 0, 190]), np.array([179, 48, 255]))
+    "yellow_green": (np.array([20, 95, 95]), np.array([45, 255, 255])),
+    "orange":       (np.array([8, 125, 115]), np.array([19, 255, 255])),
+    "red_low":      (np.array([0, 110, 90]), np.array([8, 255, 255])),
+    "red_high":     (np.array([165, 110, 90]), np.array([179, 255, 255])),
+    "blue":         (np.array([95, 90, 80]), np.array([135, 255, 255])),
+    "white":        (np.array([0, 0, 205]), np.array([179, 38, 255]))
 }
 
 # 5. HOG ÖZNİTELİK ÇIKARIM PARAMETRELERİ

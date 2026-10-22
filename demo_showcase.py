@@ -137,6 +137,7 @@ def assign_objects_to_target_person(
             continue
         coords = tuple(b["coords"])
         item_pt = box_center(coords)
+        item_h = max(1, coords[3] - coords[1])
 
         best_p_idx = -1
         best_score = -1e9
@@ -145,23 +146,28 @@ def assign_objects_to_target_person(
             ov = box_overlap_ratio(coords, p_box)
             px1, py1, px2, py2 = p_box
             pw, ph = max(1, px2 - px1), max(1, py2 - py1)
-            p_diag = float(np.sqrt(pw ** 2 + ph ** 2))
 
-            in_x = (px1 - 0.10 * pw) <= item_pt[0] <= (px2 + 0.10 * pw)
-            in_y = (py1 - 0.10 * ph) <= item_pt[1] <= (py2 + 0.10 * ph)
-            if ov < 0.15 and not (in_x and in_y):
+            if ov < 0.25:
                 continue
 
-            dist_norm = euclidean_dist(item_pt, box_center(p_box)) / max(1.0, p_diag)
-            score = (ov * 2.5) - dist_norm
+            # Kafa ve yüz kutuları person kutusunun üst %42'lik bölgesinde olmak zorundadır
+            if c_name in ("helmet", "head", "face", "face-mask-medical", "face-guard", "glasses", "ear-mufs"):
+                if item_pt[1] > (py1 + 0.42 * ph):
+                    continue
+                # Kafa yüksekliği, tüm vücut yüksekliğinin %6'sından küçük olmamalıdır
+                if (item_h / float(ph)) < 0.06:
+                    continue
+
+            # İç içe geçmiş kutularda uzvu her zaman kendisini saran EN DAR (küçük alanlı) person kutusuna ver
+            p_area = float(pw * ph)
+            tightness_bonus = 1.0 / (np.log10(max(10.0, p_area)) )
+            score = (ov * 3.0) + (tightness_bonus * 2.0)
+
             if score > best_score:
                 best_score = score
                 best_p_idx = idx
 
         if best_p_idx == target_idx:
-            if c_name in ("helmet", "head", "face", "face-mask-medical", "face-guard", "glasses", "ear-mufs"):
-                if item_pt[1] > p_target[1] + 0.55 * pt_h:
-                    continue
             local_by_cls.setdefault(c_name, []).append(coords)
 
     return local_by_cls
@@ -233,8 +239,9 @@ def evaluate_region_with_uncertainty(
     feats = extract_hsv_contour_features(orig)
 
     status = pred
-    short_tag = f"{'VAR' if pred == 1 else 'YOK'} (%{prob*100:.0f})"
-    status_str = f"{'KORUMALI (1)' if pred == 1 else 'KORUMASIZ (0)'} | Guven: %{prob*100:.1f}"
+    decision_conf = prob if pred == 1 else (1.0 - prob)
+    short_tag = f"{'VAR' if pred == 1 else 'YOK'} (%{decision_conf*100:.0f})"
+    status_str = f"{'KORUMALI (1)' if pred == 1 else 'KORUMASIZ (0)'} | Guven: %{decision_conf*100:.1f}"
     status_col = COL_GREEN if pred == 1 else COL_RED
 
     if 0.40 <= prob <= 0.60 and not has_verified_protection:
