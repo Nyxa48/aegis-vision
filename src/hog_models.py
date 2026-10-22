@@ -51,15 +51,16 @@ class HOGFeatureExtractor:
 
 
 def augment_training_patches(X_patches: np.ndarray, y_labels: np.ndarray) -> Tuple[np.ndarray, np.ndarray]:
+    """Sadece eğitim kümesine yatay çevirme ve kenar bozulmasız döndürme uygular."""
     aug_X, aug_y = list(X_patches), list(y_labels)
     h, w = X_patches.shape[1:3]
     center = (w // 2, h // 2)
 
     for img, lbl in zip(X_patches, y_labels):
         flipped = cv2.flip(img, 1)
-        M_pos = cv2.getRotationMatrix2D(center, 12, 1.0)
-        rot_pos = cv2.warpAffine(img, M_pos, (w, h), borderMode=cv2.BORDER_REFLECT)
-        aug_X.extend([flipped, rot_pos])
+        M_rot = cv2.getRotationMatrix2D(center, 8, 1.0)
+        rot_img = cv2.warpAffine(img, M_rot, (w, h), borderMode=cv2.BORDER_REPLICATE)
+        aug_X.extend([flipped, rot_img])
         aug_y.extend([lbl, lbl])
 
     return np.array(aug_X, dtype=np.uint8), np.array(aug_y, dtype=np.int32)

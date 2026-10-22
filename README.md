@@ -10,7 +10,7 @@ Projede **SH17: A Dataset for Human Safety and Personal Protective Equipment Det
 
 * **Eğitim / Test Ayrımı:** Veri sızıntısını (data leakage) önlemek için veri setinin orijinal `%80 Eğitim (train_files.txt)` ve `%20 Test/Doğrulama (val_files.txt)` ayrımı fotoğraf bazında korunmuştur.
 * **Etiket Doğrulaması:** Sınıf kaymalarını önlemek için Pascal VOC (`voc_labels/*.xml`) metin etiketleri önceliklendirilmiş ve YOLO (`labels/*.txt`) sınıf ID eşleşmeleri otomatik doğrulanmıştır.
-* **Uç Değer (Outlier) Temizliği:** Kontur ve HOG gradyanlarının bozulmaması için Baret ve Yelek görevlerinde `24x24` pikselden küçük, Maske görevinde ise `12x12` pikselden küçük kutular elenmiştir.
+* **Uç Değer (Outlier) Temizliği:** Kontur ve HOG gradyanlarının bozulmaması için Baş Koruması görevinde `22x22`, Gövde Koruması görevinde `24x24` ve Yüz/Göz Koruması görevinde `14x14` pikselden küçük kutular elenmiştir.
 * **İkili Sınıflandırma (Binary Classification) Görevleri:**
   1. **Baret (`helmet`):** `helmet` (1 - Pozitif) vs üzerinde baret bulunmayan `head` (0 - Negatif)
   2. **Koruyucu Yelek (`vest`):** `safety-vest` (1 - Pozitif) vs yeleksiz `person` üst gövdesi (0 - Negatif)

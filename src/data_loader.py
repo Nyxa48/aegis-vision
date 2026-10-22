@@ -111,6 +111,8 @@ class SH17DataLoader:
                 root = tree.getroot()
                 for obj in root.findall("object"):
                     cname = obj.findtext("name", "").strip().lower()
+                    if cname == "earmuffs":
+                        cname = "ear-mufs"
                     b = obj.find("bndbox")
                     if b is None:
                         continue

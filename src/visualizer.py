@@ -79,7 +79,7 @@ def plot_1_algorithm_comparison_dashboard():
             vals = [row[m] if pd.notna(row[m]) else 0.0 for m in metrics_to_plot]
             offset = (i - (len(sub) - 1) / 2.0) * width
             label_With_fps = f"{row['Algorithm']} ({row['FPS']:.0f} FPS)"
-            bars = ax.bar(x + offset, vals, width=width * 0.92, label=label_with_fps if 'label_with_fps' in locals() else f"{row['Algorithm']} | Hız: {row['FPS']:.0f} FPS", color=palette[i % len(palette)], edgecolor="black", linewidth=0.6)
+            bars = ax.bar(x + offset, vals, width=width * 0.92, label=label_With_fps if 'label_with_fps' in locals() else f"{row['Algorithm']} | Hız: {row['FPS']:.0f} FPS", color=palette[i % len(palette)], edgecolor="black", linewidth=0.6)
 
             for bar in bars:
                 h = bar.get_height()

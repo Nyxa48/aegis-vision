@@ -692,8 +692,49 @@ def run_interactive_demo(initial_image: Optional[str] = None):
     cv2.destroyAllWindows()
 
 
+def export_clean_screenshots():
+    """Eski ekran görüntülerini siler ve tüm sahneleri yeni kodla otomatik kaydeder."""
+    RESULTS_DIR.mkdir(parents=True, exist_ok=True)
+    for old_file in RESULTS_DIR.glob("demo_screenshot_*"):
+        old_file.unlink()
+
+    scenes = prepare_cached_demo_scenes(max_scenes=6)
+    for idx, current in enumerate(scenes):
+        img_path = Path(current["image_file"])
+        if not img_path.is_absolute():
+            img_path = DEMO_DIR / img_path
+        img_bgr = cv2.imread(str(img_path))
+        if img_bgr is None:
+            continue
+
+        # İlk çalışan için kaydet, çoklu çalışan varsa 2. çalışanı da kaydet
+        dashboard, num_workers = build_dashboard_canvas(
+            img_bgr, current.get("boxes", []),
+            scene_title=f"{current['stem']} ({idx + 1}/{len(scenes)})",
+            worker_idx=0
+        )
+        out_path = RESULTS_DIR / f"demo_screenshot_{current['stem']}_w1.png"
+        cv2.imwrite(str(out_path), dashboard)
+        print(f"Kaydedildi -> {out_path}")
+
+        if num_workers > 1:
+            dashboard_w2, _ = build_dashboard_canvas(
+                img_bgr, current.get("boxes", []),
+                scene_title=f"{current['stem']} ({idx + 1}/{len(scenes)})",
+                worker_idx=1
+            )
+            out_path_w2 = RESULTS_DIR / f"demo_screenshot_{current['stem']}_w2.png"
+            cv2.imwrite(str(out_path_w2), dashboard_w2)
+            print(f"Kaydedildi -> {out_path_w2}")
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="TEML Çok Ortamlı Canlı Jüri Sunum ve Demo Arayüzü")
     parser.add_argument("--image", type=str, default=None, help="Doğrudan tek bir harici fotoğraf ile başlatmak için yol")
+    parser.add_argument("--export", action="store_true", help="Arayüz açmadan tüm demo ekran görüntülerini yeniler")
     args = parser.parse_args()
-    run_interactive_demo(initial_image=args.image)
+
+    if args.export:
+        export_clean_screenshots()
+    else:
+        run_interactive_demo(initial_image=args.image)
