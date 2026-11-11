@@ -99,7 +99,7 @@ class SH17DataLoader:
         return None
 
     def _parse_annotations(
-        self, stem: str, img_w: int, img_h: int, min_box_size: int = MIN_BOX_SIZE
+        self, stem: str, img_w: int = 0, img_h: int = 0, min_box_size: int = MIN_BOX_SIZE
     ) -> List[BoxAnnotation]:
         boxes: List[BoxAnnotation] = []
         xml_path = self.voc_dir / f"{stem}.xml"
@@ -109,6 +109,15 @@ class SH17DataLoader:
             try:
                 tree = ET.parse(xml_path)
                 root = tree.getroot()
+                if img_w <= 0 or img_h <= 0:
+                    sz = root.find("size")
+                    if sz is not None:
+                        img_w = int(float(sz.findtext("width", "0")))
+                        img_h = int(float(sz.findtext("height", "0")))
+                if img_w <= 0:
+                    img_w = 99999
+                if img_h <= 0:
+                    img_h = 99999
                 for obj in root.findall("object"):
                     cname = obj.findtext("name", "").strip().lower()
                     if cname == "earmuffs":
@@ -179,11 +188,27 @@ class SH17DataLoader:
         with open(split_path, "r", encoding="utf-8") as f:
             return [Path(line.strip()).stem for line in f if line.strip()]
 
+    def _get_xml_dimensions(self, stem: str) -> Tuple[int, int]:
+        xml_path = self.voc_dir / f"{stem}.xml"
+        if xml_path.exists():
+            try:
+                tree = ET.parse(xml_path)
+                sz = tree.getroot().find("size")
+                if sz is not None:
+                    w = int(float(sz.findtext("width", "0")))
+                    h = int(float(sz.findtext("height", "0")))
+                    if w > 0 and h > 0:
+                        return w, h
+            except Exception:
+                pass
+        return 0, 0
+
     def extract_binary_task_patches(
         self, split_filename: str, task: str = "helmet"
     ) -> Tuple[np.ndarray, np.ndarray]:
         stems = self.load_split_stems(split_filename)
-        pos_patches, neg_patches = [], []
+        pos_cands: List[Tuple[str, Tuple[int, int, int, int]]] = []
+        neg_cands: List[Tuple[str, Tuple[int, int, int, int]]] = []
         min_sz = TASK_MIN_BOX_SIZE.get(task, MIN_BOX_SIZE)
         self.discarded_small_boxes = 0
 
@@ -192,7 +217,7 @@ class SH17DataLoader:
             protecting_classes = {"helmet", "ear-mufs"}
             base_cls = "head"
         elif task == "vest":
-            pos_classes = {"safety-vest", "safety-suit", "medical-suit"}
+            pos_classes = {"safety-vest"}
             protecting_classes = {"safety-vest", "safety-suit", "medical-suit"}
             base_cls = "person"
         elif task == "mask":
@@ -203,18 +228,11 @@ class SH17DataLoader:
             raise ValueError("task parametresi 'helmet', 'vest' veya 'mask' olmalıdır.")
 
         for stem in stems:
-            img_path = self._find_image_path(stem)
-            if img_path is None:
-                self.corrupted_files.append(stem)
+            boxes = self._parse_annotations(stem, 0, 0, min_box_size=min_sz)
+            if not boxes:
                 continue
-
-            img = cv2.imread(str(img_path))
-            if img is None:
-                self.corrupted_files.append(str(img_path))
-                continue
-
-            h, w = img.shape[:2]
-            boxes = self._parse_annotations(stem, w, h, min_box_size=min_sz)
+            w = max((b.xmax for b in boxes), default=99999)
+            h = max((b.ymax for b in boxes), default=99999)
 
             pos_boxes = [b.coords for b in boxes if b.class_name in pos_classes]
             prot_boxes = [b.coords for b in boxes if b.class_name in protecting_classes]
@@ -225,14 +243,13 @@ class SH17DataLoader:
                     bw, bh = pb[2] - pb[0], pb[3] - pb[1]
                     x1 = max(0, int(pb[0] - 0.15 * bw))
                     y1 = max(0, int(pb[1] - 0.25 * bh))
-                    x2 = min(w, int(pb[2] + 0.15 * bw))
-                    y2 = min(h, int(pb[3] + 0.15 * bh))
-                    crop = img[y1:y2, x1:x2]
+                    x2 = int(pb[2] + 0.15 * bw)
+                    y2 = int(pb[3] + 0.15 * bh)
+                    if (x2 - x1) >= min_sz and (y2 - y1) >= min_sz:
+                        pos_cands.append((stem, (x1, y1, x2, y2)))
                 else:
-                    crop = img[pb[1]:pb[3], pb[0]:pb[2]]
-
-                if crop.size > 0:
-                    pos_patches.append(cv2.resize(crop, PATCH_SIZE, interpolation=cv2.INTER_AREA))
+                    if (pb[2] - pb[0]) >= min_sz and (pb[3] - pb[1]) >= min_sz:
+                        pos_cands.append((stem, pb))
 
             for bb in base_boxes:
                 has_equipment = any(
@@ -244,25 +261,60 @@ class SH17DataLoader:
                         bw, bh = bb[2] - bb[0], bb[3] - bb[1]
                         tx1 = max(0, int(bb[0] + 0.18 * bw))
                         ty1 = max(0, int(bb[1] + 0.24 * bh))
-                        tx2 = min(w, int(bb[2] - 0.18 * bw))
-                        ty2 = min(h, int(bb[1] + 0.65 * bh))
-                        crop = img[ty1:ty2, tx1:tx2]
+                        tx2 = int(bb[2] - 0.18 * bw)
+                        ty2 = int(bb[1] + 0.65 * bh)
+                        if (ty2 - ty1) >= min_sz and (tx2 - tx1) >= min_sz:
+                            neg_cands.append((stem, (tx1, ty1, tx2, ty2)))
                     else:
-                        crop = img[bb[1]:bb[3], bb[0]:bb[2]]
-
-                    if crop.size > 0 and crop.shape[0] >= min_sz and crop.shape[1] >= min_sz:
-                        neg_patches.append(cv2.resize(crop, PATCH_SIZE, interpolation=cv2.INTER_AREA))
+                        if (bb[3] - bb[1]) >= min_sz and (bb[2] - bb[0]) >= min_sz:
+                            neg_cands.append((stem, bb))
 
         rng = np.random.default_rng(RANDOM_SEED)
-        n_pos = min(len(pos_patches), MAX_SAMPLES_PER_CLASS)
-        n_neg = min(len(neg_patches), n_pos)
+        n_pos = min(len(pos_cands), MAX_SAMPLES_PER_CLASS)
+        n_neg = min(len(neg_cands), n_pos)
 
-        if len(pos_patches) > n_pos:
-            idx_p = rng.choice(len(pos_patches), n_pos, replace=False)
-            pos_patches = [pos_patches[i] for i in idx_p]
-        if len(neg_patches) > n_neg:
-            idx_n = rng.choice(len(neg_patches), n_neg, replace=False)
-            neg_patches = [neg_patches[i] for i in idx_n]
+        if len(pos_cands) > n_pos:
+            idx_p = rng.choice(len(pos_cands), n_pos, replace=False)
+            pos_cands = [pos_cands[i] for i in idx_p]
+        if len(neg_cands) > n_neg:
+            idx_n = rng.choice(len(neg_cands), n_neg, replace=False)
+            neg_cands = [neg_cands[i] for i in idx_n]
+
+        reqs_by_stem: Dict[str, List[Tuple[str, int, Tuple[int, int, int, int]]]] = {}
+        for i, (s, coords) in enumerate(pos_cands):
+            reqs_by_stem.setdefault(s, []).append(("pos", i, coords))
+        for i, (s, coords) in enumerate(neg_cands):
+            reqs_by_stem.setdefault(s, []).append(("neg", i, coords))
+
+        pos_out: List[Optional[np.ndarray]] = [None] * len(pos_cands)
+        neg_out: List[Optional[np.ndarray]] = [None] * len(neg_cands)
+
+        for stem, reqs in reqs_by_stem.items():
+            img_path = self._find_image_path(stem)
+            if img_path is None:
+                self.corrupted_files.append(stem)
+                continue
+            try:
+                img = cv2.imread(str(img_path))
+            except Exception:
+                self.corrupted_files.append(str(img_path))
+                continue
+            if img is None:
+                self.corrupted_files.append(str(img_path))
+                continue
+            ih, iw = img.shape[:2]
+            for kind, idx, (x1, y1, x2, y2) in reqs:
+                crop = img[max(0, y1):min(ih, y2), max(0, x1):min(iw, x2)]
+                if crop.size > 0 and crop.shape[0] >= min_sz and crop.shape[1] >= min_sz:
+                    patch = cv2.resize(crop, PATCH_SIZE, interpolation=cv2.INTER_AREA)
+                    if kind == "pos":
+                        pos_out[idx] = patch
+                    else:
+                        neg_out[idx] = patch
+            del img
+
+        pos_patches = [p for p in pos_out if p is not None]
+        neg_patches = [p for p in neg_out if p is not None]
 
         X = np.array(pos_patches + neg_patches, dtype=np.uint8)
         y = np.array([1] * len(pos_patches) + [0] * len(neg_patches), dtype=np.int32)

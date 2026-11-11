@@ -14,12 +14,10 @@ class HaarCascadeAnalyzer:
         face_xml = cv2.data.haarcascades + "haarcascade_frontalface_default.xml"
         profile_xml = cv2.data.haarcascades + "haarcascade_profileface.xml"
         eye_xml = cv2.data.haarcascades + "haarcascade_eye.xml"
-        upper_xml = cv2.data.haarcascades + "haarcascade_upperbody.xml"
 
         self.face_cascade = cv2.CascadeClassifier(face_xml)
         self.profile_cascade = cv2.CascadeClassifier(profile_xml)
         self.eye_cascade = cv2.CascadeClassifier(eye_xml)
-        self.upper_cascade = cv2.CascadeClassifier(upper_xml)
 
         self.hog_people = cv2.HOGDescriptor()
         self.hog_people.setSVMDetector(cv2.HOGDescriptor_getDefaultPeopleDetector())
@@ -354,19 +352,39 @@ class HaarCascadeAnalyzer:
         return float(score)
 
     def evaluate_haar_on_patches(
-        self, patches: np.ndarray, labels: np.ndarray
+        self, patches: np.ndarray, labels: np.ndarray, calibrated_thresh: float = 0.48
     ) -> Dict[str, float]:
         start_time = time.perf_counter()
         scores = np.array([self._score_single_patch(p) for p in patches], dtype=np.float32)
         elapsed = max(1e-6, time.perf_counter() - start_time)
         fps = len(patches) / elapsed
 
-        thresh = float(np.median(scores))
-        preds_arr = (scores >= thresh).astype(np.int32)
-
         cv = StratifiedKFold(n_splits=5, shuffle=True, random_state=42)
-        fold_accs = [accuracy_score(labels[val_idx], preds_arr[val_idx]) for _, val_idx in cv.split(patches, labels)]
+        candidate_thresholds = np.linspace(0.20, 0.80, 61)
+        fold_accs = []
 
+        for train_idx, val_idx in cv.split(patches, labels):
+            train_s = scores[train_idx]
+            train_y = labels[train_idx]
+
+            best_f1 = -1.0
+            best_t = 0.50
+            for t in candidate_thresholds:
+                pred_t = (train_s >= t).astype(np.int32)
+                tp_t = np.sum((pred_t == 1) & (train_y == 1))
+                fp_t = np.sum((pred_t == 1) & (train_y == 0))
+                fn_t = np.sum((pred_t == 0) & (train_y == 1))
+                p_t = tp_t / float(tp_t + fp_t) if (tp_t + fp_t) > 0 else 0.0
+                r_t = tp_t / float(tp_t + fn_t) if (tp_t + fn_t) > 0 else 0.0
+                f1_t = (2 * p_t * r_t) / (p_t + r_t) if (p_t + r_t) > 0 else 0.0
+                if f1_t > best_f1:
+                    best_f1 = f1_t
+                    best_t = float(t)
+
+            val_preds = (scores[val_idx] >= best_t).astype(np.int32)
+            fold_accs.append(accuracy_score(labels[val_idx], val_preds))
+
+        preds_arr = (scores >= calibrated_thresh).astype(np.int32)
         tp = int(np.sum((preds_arr == 1) & (labels == 1)))
         tn = int(np.sum((preds_arr == 0) & (labels == 0)))
         fp = int(np.sum((preds_arr == 1) & (labels == 0)))

@@ -12,9 +12,9 @@ Projede **SH17: A Dataset for Human Safety and Personal Protective Equipment Det
 * **Etiket Doğrulaması:** Sınıf kaymalarını önlemek için Pascal VOC (`voc_labels/*.xml`) metin etiketleri önceliklendirilmiş ve YOLO (`labels/*.txt`) sınıf ID eşleşmeleri otomatik doğrulanmıştır.
 * **Uç Değer (Outlier) Temizliği:** Kontur ve HOG gradyanlarının bozulmaması için Baş Koruması görevinde `22x22`, Gövde Koruması görevinde `24x24` ve Yüz/Göz Koruması görevinde `14x14` pikselden küçük kutular elenmiştir.
 * **İkili Sınıflandırma (Binary Classification) Görevleri:**
-  1. **Baret (`helmet`):** `helmet` (1 - Pozitif) vs üzerinde baret bulunmayan `head` (0 - Negatif)
-  2. **Koruyucu Yelek (`vest`):** `safety-vest` (1 - Pozitif) vs yeleksiz `person` üst gövdesi (0 - Negatif)
-  3. **Maske / Yüz Koruyucu (`mask`):** `face-mask-medical` / `face-guard` (1 - Pozitif) vs korumasız `face` (0 - Negatif)
+  1. **Baret (`helmet`):** `helmet` (1 - Pozitif) vs üzerinde koruyucu (`helmet`, `ear-mufs`) bulunmayan `head` (0 - Negatif)
+  2. **Koruyucu Yelek (`vest`):** `safety-vest` (1 - Pozitif) vs üzerinde gövde koruyucu (`safety-vest`, `safety-suit`, `medical-suit`) bulunmayan `person` üst gövdesi (0 - Negatif)
+  3. **Maske / Yüz Koruyucu (`mask`):** `face-mask-medical` / `face-guard` (1 - Pozitif) vs üzerinde yüz/göz koruyucu (`face-mask-medical`, `face-guard`, `glasses`) bulunmayan `face` (0 - Negatif)
 
 ---
 
@@ -22,18 +22,19 @@ Projede **SH17: A Dataset for Human Safety and Personal Protective Equipment Det
 
 1. **Ön İşleme ve Veri Çoğaltma (Data Augmentation):**
    * Kırpılan kutular `64x64` boyuta getirilir, gürültü azaltma için `GaussianBlur(3x3)` ve aydınlatma farklarını dengelemek için gri kanalda `CLAHE` uygulanır.
-   * Sadece eğitim (`%80 Train`) kümesine yatay çevirme (`Flip`) ve `±12°` döndürme uygulanarak veri çoğaltma öncesi ve sonrası başarı farkı ölçülmüştür.
+   * Sadece eğitim (`%80 Train`) kümesine yatay çevirme (`Flip`) ve `±12°` döndürme (`-12°` ve `+12°`) uygulanır. Çapraz doğrulamada veri sızıntısını önlemek için türetilen kopyalara aynı grup ID atanarak `StratifiedGroupKFold(n_splits=5)` ile değerlendirilir.
 2. **Yöntem 1 ve 2 — HSV Renk Maskeleme ve Kontur Analizi (`src/hsv_contour.py`):**
    * RGB uzayı gölge ve ışık şiddetinden doğrudan etkilendiği için görüntü **HSV (Hue, Saturation, Value)** uzayına çevrilir.
    * İş güvenliği ekipmanı renk aralıkları (Sarı, Turuncu, Kırmızı, Mavi, Beyaz) maskelenir ve morfolojik **Açma (`MORPH_OPEN`) + Kapama (`MORPH_CLOSE`)** ile gürültüler temizlenir.
    * En büyük kontur üzerinden 9 sayısal öznitelik çıkarılır: `Area`, `Perimeter`, `AspectRatio`, `Extent`, `Solidity`, `Circularity`, `PPE_Color_Ratio`, `Mean_Saturation`, `Mean_Value`.
-3. **Yöntem 3 — HOG Öznitelik Çıkarımı ve Sınıflandırma (`src/hog_models.py`):**
-   * `8x8` hücre boyutu, `16x16` blok normalizasyonu ve `9` yönlü gradyan histogramı ile **1.764 boyutlu HOG vektörü** çıkarılır ve 9 boyutlu HSV+Kontur vektörüyle birleştirilerek **1.773 boyutlu öznitelik vektörü** elde edilir.
-   * `StandardScaler` ile ölçeklenen veriler üzerinde **5-Katlı Çapraz Doğrulama (5-Fold Stratified CV)** ve `GridSearchCV` ile **SVM (Linear/RBF), Random Forest ve k-NN** modelleri eğitilip kıyaslanır.
+3. **Yöntem 3 — HOG ve Renk Dağılımı Öznitelik Çıkarımı ve Sınıflandırma (`src/hog_models.py`):**
+   * `8x8` hücre boyutu, `16x16` blok normalizasyonu ve `9` yönlü gradyan histogramı ile **1.764 boyutlu HOG vektörü**, 9 boyutlu HSV+Kontur vektörü ve 34 boyutlu normalize HSV renk histogramları (`H: 18`, `S: 8`, `V: 8` bin) birleştirilerek toplam **1.807 boyutlu zengin öznitelik vektörü** elde edilir.
+   * Veri sızıntısını önlemek için `StandardScaler` ve sınıflandırıcı `Pipeline` içinde sarılarak **5-Katlı Gruplu Çapraz Doğrulama (5-Fold Stratified Group CV)** ve `GridSearchCV` ile **SVM (Linear/RBF), Random Forest ve k-NN** modelleri eğitilip kıyaslanır.
+   * İnference hızını optimize etmek amacıyla model önbellekleme (`_BUNDLE_CACHE`) ve tekil çıkarıcı (`_EXTRACTOR_SINGLETON`) mekanizması uygulanmıştır.
 4. **Yöntem 4 — Haar Cascade Karşılaştırması (`src/haar_detector.py`):**
    * Viola-Jones tabanlı `CascadeClassifier` ile yüz/kafa tespiti ve alt-yüz kapanma analizi yapılarak klasik ML modelleriyle hız (FPS) ve F1-Skoru açısından kıyaslanır.
 5. **Alet Kullanımı ve Potansiyel Tehlike Analizi (`src/hazard_analyzer.py`):**
-   * İşçinin (`person`) el aleti (`tools`) kullanırken aletin yüze (`Norm_Tool_Face_Dist`) ve çıplak ele (`Norm_Tool_BareHand_Dist`) olan normalize Öklid mesafesi, alet alan oranı (`Tool_Area_Ratio`), HSV parlaklık kanalındaki kıvılcım/ark oranı (`Spark_Brightness_Ratio`, V > 240) ve eksik KKD sayısı (`Missing_PPE_Count`) üzerinden potansiyel tehlike skoru hesaplanır.
+   * İşçinin (`person`) el aleti (`tools`) kullanırken aletin yüze (`Norm_Tool_Face_Dist < 0.34`) ve çıplak ele (`Norm_Tool_BareHand_Dist < 0.26`) olan normalize Öklid mesafesi, alet alan oranı (`Tool_Area_Ratio`), parlama ve ark kontrolü (`compute_true_spark_ratio > 0.015`) ve eksik KKD sayısı (`Missing_PPE_Count >= 2`) üzerinden potansiyel tehlike skoru hesaplanır.
 
 ---
 
@@ -45,29 +46,45 @@ Eğitilmiş model ağırlıkları (`models/*.joblib`), çıkarılmış özniteli
 
 1. Repoyu klonlayın ve gerekli paketleri kurun:
 
-   git clone [https://github.com/Nyxa48/TEML.git](https://github.com/Nyxa48/TEML.git)
-   cd TEML
-   python -m pip install -r requirements.txt
+```bash
+git clone https://github.com/Nyxa48/TEML.git
+cd TEML
+python -m pip install -r requirements.txt
+```
 
 2. Canlı jüri sunum ve analiz ekranını başlatmak için:
 
-   python demo_showcase.py
+```bash
+python demo_showcase.py
+```
 
 3. Sunum grafiklerini ve görsel kanıt panolarını (`results/figures/*.png`) yeniden üretmek için:
 
-   python src/visualizer.py
+```bash
+python src/visualizer.py
+```
 
-4. Dışarıdan tek bir fotoğrafı analiz etmek için:
+4. Boru hattı birim testlerini (pipeline unit tests) çalıştırmak için:
 
-   python demo_showcase.py --image dosya_yolu.jpg
+```bash
+python -m unittest discover -s tests -v
+```
+
+5. Dışarıdan tek bir fotoğrafı analiz etmek için:
+
+```bash
+python demo_showcase.py --image dosya_yolu.jpg
+```
 
 ### B. Sıfırdan Eğitim Yapmak İsteyenler İçin (13.1 GB SH17 Veri Seti İle)
 
 Modelleri baştan eğitmek isterseniz Kaggle üzerinden **SH17 Dataset for PPE Detection** veri setini indirip `data/raw/sh17/` klasörüne çıkarttıktan sonra şu komutları çalıştırabilirsiniz:
 
-   python main_pipeline.py --mode train
-   python src/visualizer.py
-   python demo_showcase.py
+```bash
+python main_pipeline.py --mode train
+python src/visualizer.py
+python demo_showcase.py
+```
 
 ---
 
@@ -75,13 +92,14 @@ Modelleri baştan eğitmek isterseniz Kaggle üzerinden **SH17 Dataset for PPE D
 
 * `configs/params.py` : HSV renk sınırları, HOG ve SVM hiperparametre ayarları
 * `src/data_loader.py` : SH17 XML/YOLO etiket okuyucu ve %80/%20 ayrım modülü
-* `src/hsv_contour.py` : HSV renk maskeleme, morfoloji ve kontur öznitelik çıkarımı
-* `src/hog_models.py` : HOG + HSV birleştirici, SVM/RF/k-NN eğitimi ve `.joblib` kaydı
+* `src/hsv_contour.py` : HSV renk maskeleme, morfoloji ve kontur öznitelik çıkarımı, HOG yönelim görselleştirme
+* `src/hog_models.py` : 1.807-D HOG + HSV birleştirici, önbellekli SVM/RF/k-NN eğitimi ve `.joblib` kaydı
 * `src/haar_detector.py` : Haar Cascade yüz/bölge tespiti ve performans analizi
-* `src/hazard_analyzer.py` : El aleti (`tools`) ve eksik KKD bazlı potansiyel tehlike analizi
+* `src/hazard_analyzer.py` : El aleti (`tools`), ark/kıvılcım ve eksik KKD bazlı potansiyel tehlike analizi
 * `src/visualizer.py` : Sunum için 6 detaylı grafik ve görsel kanıt üretici
 * `demo_showcase.py` : Jüri sunumu için interaktif canlı analiz kontrol paneli
 * `main_pipeline.py` : Eğitim (`--mode train`) ve Tekil Tahmin (`--mode predict`) komuta merkezi
+* `tests/test_teml_pipeline.py` : Uçtan uca test paketi (IoU, HOG/HSV, model çıkarım önbelleği, kıvılcım analizi ve metrik doğrulama)
 
 ---
 
@@ -104,9 +122,13 @@ Proje geliştirilirken ezbere hazır paket kullanmak yerine karşılaşılan tek
    * **Problem:** Veri setinin makalesindeki sınıf tablosu sırası ile YOLO `.txt` dosyalarındaki alfabetik sınıf ID'lerinin (`1: ear`, `7: tools`, `11: head`, `12: helmet`, `13: medical-suit`) farklı olması nedeniyle ilk denemede baş yerine kulak (`ear`), alet yerine önlük (`medical-suit`) kırpılmıştır.
    * **Çözüm:** `data_loader.py` içinde metin tabanlı `.xml` etiketleri önceliklendirilmiş ve alfabetik sınıf haritası doğrulanmıştır.
 
-4. **Yüksek Boyutlu Öznitelik Uzayında `k-NN` vs `SVM` (Boyutun Laneti):**
-   * **Problem:** `1.764` boyutlu HOG vektörü ve `9` boyutlu HSV/Kontur vektörünün birleşiminden oluşan `1.773` boyutlu uzayda `k-NN (k=5)` algoritması `%94.5` Precision vermesine rağmen Recall değeri `%48.5`'e düşmüştür.
-   * **Çözüm:** Yüksek boyutta Öklid mesafesinin bozulması (Curse of Dimensionality) nedeniyle `StandardScaler` ve `GridSearchCV` ile optimize edilen **RBF Kernel SVM ($C=10$)** tercih edilmiş ve Recall `%92` seviyesine çıkarılmıştır.
+4. **Yüksek Boyutlu Öznitelik Uzayında `k-NN` vs `SVM` (Boyutun Laneti ve Model Kıyaslaması):**
+   * **Problem:** `1.764` boyutlu HOG vektörü, `9` boyutlu HSV/Kontur ve renk dağılım özniteliklerinin oluşturduğu `1.807` boyutlu uzayda `k-NN (k=5)` algoritması yüksek boyutta Öklid mesafesinin bozulması (Curse of Dimensionality) nedeniyle yetersiz kalmıştır. Örneğin Maske görevinde k-NN Recall `%70.86`, F1 `%80.00` seviyesinde kalırken; Yelek görevinde k-NN Recall `%76.60`, F1 `%77.84` seviyesinde kalmıştır.
+   * **Çözüm:** `StandardScaler` ve `GridSearchCV` ile optimize edilen **RBF Kernel SVM ($C=5.0$)** kullanılarak tüm 3 KKD görevinde **%90 üzeri Test Doğruluğu ve F1-Skoru** başarılmıştır:
+     * **Baret (`helmet`):** SVM Test Doğruluğu **%93.51**, Precision **%95.27**, Recall **%91.56**, F1 **%93.38** (k-NN Test Doğruluğu %90.26, F1 %89.73).
+     * **Yelek (`vest`):** SVM Test Doğruluğu **%90.43**, Precision **%91.30**, Recall **%89.36**, F1 **%90.32** (k-NN Test Doğruluğu %78.19, F1 %77.84).
+     * **Maske (`mask`):** SVM Test Doğruluğu **%96.29**, Precision **%95.51**, Recall **%97.14**, F1 **%96.32** (k-NN Test Doğruluğu %82.29, F1 %80.00).
+     * **Haar Cascade Temel Seviye (`mask_vs_face_haar`):** Test Doğruluğu **%58.86**, Precision **%60.13**, Recall **%52.57**, F1 **%56.10** ile klasik makine öğrenmesi modellerinin altında kalmış, HOG+SVM mimarisinin üstünlüğünü doğrulamıştır.
 
 5. **Yüksek Çözünürlüklü Görüntülerde Kutu ve Etiket Kaybı:**
    * **Problem:** `4000x3000` çözünürlüklü ham fotoğraflar üzerine çizilen `2px` kutular, arayüzde `840x660` boyutuna küçültüldüğünde interpolasyon nedeniyle silinmiş ve okunmaz hale gelmiştir.

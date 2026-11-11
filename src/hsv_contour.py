@@ -83,3 +83,36 @@ def build_hsv_contour_dataframe(patches: np.ndarray, labels: np.ndarray) -> pd.D
     df = pd.DataFrame(rows, columns=FEATURE_NAMES)
     df["Target"] = labels
     return df
+
+
+def render_hog_orientation_canvas(gray_img: np.ndarray, cell_size: int = 8) -> np.ndarray:
+    """
+    64x64 gri görüntü üzerinde 8x8 hücrelerin baskın gradyan yönelimlerini
+    gerçek vektör çizgileri olarak çizer (HOG'un ne gördüğünü somutlaştırır).
+    """
+    if gray_img.ndim == 3:
+        gray_img = cv2.cvtColor(gray_img, cv2.COLOR_BGR2GRAY)
+    h, w = gray_img.shape
+    gx = cv2.Sobel(gray_img, cv2.CV_32F, 1, 0, ksize=3)
+    gy = cv2.Sobel(gray_img, cv2.CV_32F, 0, 1, ksize=3)
+    mag, ang = cv2.cartToPolar(gx, gy, angleInDegrees=False)
+
+    canvas = cv2.cvtColor((gray_img * 0.35).astype(np.uint8), cv2.COLOR_GRAY2BGR)
+    max_mag = float(np.max(mag)) + 1e-5
+
+    for y in range(0, h, cell_size):
+        for x in range(0, w, cell_size):
+            cell_m = mag[y:y + cell_size, x:x + cell_size]
+            cell_a = ang[y:y + cell_size, x:x + cell_size]
+            mean_m = float(np.mean(cell_m)) / max_mag
+            if mean_m < 0.08:
+                continue
+
+            dom_ang = float(np.mean(cell_a)) + (np.pi / 2.0)
+            cx, cy = x + cell_size // 2, y + cell_size // 2
+            length = max(2.0, min(cell_size * 0.48, mean_m * cell_size * 1.4))
+            dx = int(np.cos(dom_ang) * length)
+            dy = int(np.sin(dom_ang) * length)
+            cv2.line(canvas, (cx - dx, cy - dy), (cx + dx, cy + dy), (0, 255, 255), 1, cv2.LINE_AA)
+
+    return canvas

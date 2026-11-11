@@ -1,13 +1,14 @@
 import time
 import warnings
 from pathlib import Path
-from typing import Tuple
+from typing import Dict, Optional, Tuple
 import cv2
 import joblib
 import numpy as np
 import pandas as pd
+from sklearn.pipeline import Pipeline
 from sklearn.preprocessing import StandardScaler
-from sklearn.model_selection import StratifiedKFold, cross_val_score, GridSearchCV
+from sklearn.model_selection import StratifiedKFold, StratifiedGroupKFold, cross_val_score, GridSearchCV
 from sklearn.svm import SVC
 from sklearn.ensemble import RandomForestClassifier
 from sklearn.neighbors import KNeighborsClassifier
@@ -16,7 +17,7 @@ from sklearn.metrics import (
     recall_score, f1_score, roc_auc_score
 )
 
-from configs.params import HOG_PARAMS, SVM_PARAM_GRID, RANDOM_SEED, ROOT_DIR
+from configs.params import HOG_PARAMS, SVM_PARAM_GRID, AUG_ROTATION_ANGLES, RANDOM_SEED, ROOT_DIR
 from src.hsv_contour import extract_hsv_contour_features
 
 warnings.filterwarnings("ignore", category=FutureWarning)
@@ -35,35 +36,67 @@ class HOGFeatureExtractor:
             HOG_PARAMS["_cellSize"],
             HOG_PARAMS["_nbins"]
         )
+        self.clahe = cv2.createCLAHE(clipLimit=2.0, tileGridSize=(8, 8))
 
     def extract_single(self, patch_bgr: np.ndarray) -> np.ndarray:
         resized = cv2.resize(patch_bgr, HOG_PARAMS["_winSize"])
         gray = cv2.cvtColor(resized, cv2.COLOR_BGR2GRAY)
-        clahe = cv2.createCLAHE(clipLimit=2.0, tileGridSize=(8, 8))
-        gray_eq = clahe.apply(gray)
+        gray_eq = self.clahe.apply(gray)
 
         hog_vec = self.hog.compute(gray_eq).flatten()
         hsv_cnt_vec = extract_hsv_contour_features(resized)
-        return np.concatenate([hog_vec, hsv_cnt_vec]).astype(np.float32)
+
+        blurred = cv2.GaussianBlur(resized, (3, 3), 0)
+        hsv = cv2.cvtColor(blurred, cv2.COLOR_BGR2HSV)
+        total_px = float(resized.shape[0] * resized.shape[1])
+        h_hist = cv2.calcHist([hsv], [0], None, [18], [0, 180]).flatten() / total_px
+        s_hist = cv2.calcHist([hsv], [1], None, [8], [0, 256]).flatten() / total_px
+        v_hist = cv2.calcHist([hsv], [2], None, [8], [0, 256]).flatten() / total_px
+
+        return np.concatenate([hog_vec, hsv_cnt_vec, h_hist, s_hist, v_hist]).astype(np.float32)
 
     def extract_batch(self, patches: np.ndarray) -> np.ndarray:
         return np.array([self.extract_single(p) for p in patches], dtype=np.float32)
 
 
-def augment_training_patches(X_patches: np.ndarray, y_labels: np.ndarray) -> Tuple[np.ndarray, np.ndarray]:
-    """Sadece eğitim kümesine yatay çevirme ve kenar bozulmasız döndürme uygular."""
-    aug_X, aug_y = list(X_patches), list(y_labels)
+_BUNDLE_CACHE: Dict[str, dict] = {}
+_EXTRACTOR_SINGLETON: Optional[HOGFeatureExtractor] = None
+
+
+def clear_model_cache() -> None:
+    """Eğitim sonrası veya bellek temizliğinde önbellekteki modelleri temizler."""
+    _BUNDLE_CACHE.clear()
+
+
+def augment_training_patches(
+    X_patches: np.ndarray, y_labels: np.ndarray
+) -> Tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """
+    Sadece eğitim kümesine yatay çevirme (Flip) ve ±12° kenar bozulmasız döndürme uygular.
+    Çapraz doğrulamada veri sızıntısını (data leakage) önlemek için her orijinal örnek ve
+    çoğaltılmış kopyalarına aynı grup kimliğini (groups) atar.
+    """
+    aug_X, aug_y, groups = [], [], []
     h, w = X_patches.shape[1:3]
     center = (w // 2, h // 2)
+    rot_mats = [cv2.getRotationMatrix2D(center, float(ang), 1.0) for ang in AUG_ROTATION_ANGLES]
 
-    for img, lbl in zip(X_patches, y_labels):
+    for idx, (img, lbl) in enumerate(zip(X_patches, y_labels)):
         flipped = cv2.flip(img, 1)
-        M_rot = cv2.getRotationMatrix2D(center, 8, 1.0)
-        rot_img = cv2.warpAffine(img, M_rot, (w, h), borderMode=cv2.BORDER_REPLICATE)
-        aug_X.extend([flipped, rot_img])
-        aug_y.extend([lbl, lbl])
+        rot_imgs = [
+            cv2.warpAffine(img, M_rot, (w, h), borderMode=cv2.BORDER_REPLICATE)
+            for M_rot in rot_mats
+        ]
+        variants = [img, flipped] + rot_imgs
+        aug_X.extend(variants)
+        aug_y.extend([lbl] * len(variants))
+        groups.extend([idx] * len(variants))
 
-    return np.array(aug_X, dtype=np.uint8), np.array(aug_y, dtype=np.int32)
+    return (
+        np.array(aug_X, dtype=np.uint8),
+        np.array(aug_y, dtype=np.int32),
+        np.array(groups, dtype=np.int32)
+    )
 
 
 def train_and_evaluate_models(
@@ -71,7 +104,8 @@ def train_and_evaluate_models(
     y_train: np.ndarray,
     X_test_patches: np.ndarray,
     y_test: np.ndarray,
-    task_name: str = "helmet"
+    task_name: str = "helmet",
+    groups: Optional[np.ndarray] = None
 ) -> pd.DataFrame:
     extractor = HOGFeatureExtractor()
 
@@ -83,30 +117,62 @@ def train_and_evaluate_models(
     X_test_feat = extractor.extract_batch(X_test_patches)
     feat_time = time.perf_counter() - t_feat_start
 
+    n_variants = 2 + len(AUG_ROTATION_ANGLES)
+    if groups is None and not task_name.endswith("_no_aug") and len(X_train_patches) % n_variants == 0:
+        groups = np.repeat(np.arange(len(X_train_patches) // n_variants, dtype=np.int32), n_variants)
+
+    if groups is not None:
+        cv_splitter = StratifiedGroupKFold(n_splits=5)
+        grid_cv = StratifiedGroupKFold(n_splits=3)
+    else:
+        cv_splitter = StratifiedKFold(n_splits=5, shuffle=True, random_state=RANDOM_SEED)
+        grid_cv = StratifiedKFold(n_splits=3, shuffle=True, random_state=RANDOM_SEED)
+
+    print(f"[{task_name.upper()}] GridSearchCV ile SVM hiperparametre optimizasyonu yapılıyor...")
+    svm_pipe = Pipeline([
+        ("scaler", StandardScaler()),
+        ("clf", SVC(probability=False, cache_size=1000, max_iter=2500, random_state=RANDOM_SEED))
+    ])
+    pipe_param_grid = {
+        (k if k.startswith("clf__") else f"clf__{k}"): v
+        for k, v in SVM_PARAM_GRID.items()
+    }
+    grid = GridSearchCV(svm_pipe, pipe_param_grid, cv=grid_cv, scoring="f1", n_jobs=-1)
+    grid.fit(X_train_feat, y_train, groups=groups)
+
+    best_params_clean = {k.replace("clf__", ""): v for k, v in grid.best_params_.items()}
+    best_c = best_params_clean["C"]
+    best_kernel = best_params_clean["kernel"]
+    best_gamma = best_params_clean.get("gamma", "scale")
+    print(f"En İyi SVM Parametreleri: C={best_c}, kernel={best_kernel}, gamma={best_gamma}")
+
     scaler = StandardScaler()
     X_train_scaled = scaler.fit_transform(X_train_feat)
     X_test_scaled = scaler.transform(X_test_feat)
 
-    print(f"[{task_name.upper()}] GridSearchCV ile SVM hiperparametre optimizasyonu yapılıyor...")
-    grid = GridSearchCV(SVC(probability=True, random_state=RANDOM_SEED), SVM_PARAM_GRID, cv=3, scoring="f1", n_jobs=-1)
-    grid.fit(X_train_scaled, y_train)
-    best_c = grid.best_params_["C"]
-    best_kernel = grid.best_params_["kernel"]
-    print(f"En İyi SVM Parametreleri: C={best_c}, kernel={best_kernel}")
-
     models = {
-        f"HOG+HSV + SVM ({best_kernel}, C={best_c})": SVC(C=best_c, kernel=best_kernel, probability=True, random_state=RANDOM_SEED),
-        "HOG+HSV + Random Forest": RandomForestClassifier(n_estimators=150, max_depth=16, random_state=RANDOM_SEED, n_jobs=-1),
+        f"HOG+HSV + SVM ({best_kernel}, C={best_c})": SVC(
+            C=best_c, kernel=best_kernel, gamma=best_gamma, probability=True, cache_size=1000, random_state=RANDOM_SEED
+        ),
+        "HOG+HSV + Random Forest": RandomForestClassifier(
+            n_estimators=150, max_depth=16, random_state=RANDOM_SEED, n_jobs=-1
+        ),
         "HOG+HSV + k-NN (k=5)": KNeighborsClassifier(n_neighbors=5, n_jobs=-1)
     }
 
-    cv = StratifiedKFold(n_splits=5, shuffle=True, random_state=RANDOM_SEED)
     results_list = []
     best_f1 = -1.0
     best_model_obj = None
 
     for model_name, model in models.items():
-        cv_scores = cross_val_score(model, X_train_scaled, y_train, cv=cv, scoring="accuracy", n_jobs=-1)
+        cv_clf = (
+            SVC(C=best_c, kernel=best_kernel, gamma=best_gamma, probability=False, cache_size=1000, random_state=RANDOM_SEED)
+            if isinstance(model, SVC) else model
+        )
+        fold_pipe = Pipeline([("scaler", StandardScaler()), ("clf", cv_clf)])
+        cv_scores = cross_val_score(
+            fold_pipe, X_train_feat, y_train, cv=cv_splitter, groups=groups, scoring="accuracy", n_jobs=-1
+        )
         model.fit(X_train_scaled, y_train)
 
         t_pred_start = time.perf_counter()
@@ -139,26 +205,33 @@ def train_and_evaluate_models(
         })
 
     save_path = MODELS_DIR / f"{task_name}_best_pipeline.joblib"
-    joblib.dump({
+    bundle_data = {
         "task": task_name,
         "scaler": scaler,
         "model": best_model_obj,
-        "best_params": grid.best_params_,
+        "best_params": best_params_clean,
         "test_f1": best_f1
-    }, save_path)
+    }
+    joblib.dump(bundle_data, save_path)
+    _BUNDLE_CACHE[task_name] = bundle_data
     print(f"[{task_name.upper()}] Eğitilmiş model kaydedildi -> {save_path}")
 
     return pd.DataFrame(results_list)
 
 
 def predict_single_patch(patch_bgr: np.ndarray, task_name: str = "helmet") -> Tuple[int, float]:
-    model_path = MODELS_DIR / f"{task_name}_best_pipeline.joblib"
-    if not model_path.exists():
-        raise FileNotFoundError(f"Eğitilmiş model bulunamadı: {model_path}")
+    global _EXTRACTOR_SINGLETON
+    if _EXTRACTOR_SINGLETON is None:
+        _EXTRACTOR_SINGLETON = HOGFeatureExtractor()
 
-    bundle = joblib.load(model_path)
-    extractor = HOGFeatureExtractor()
-    feat = extractor.extract_single(patch_bgr).reshape(1, -1)
+    if task_name not in _BUNDLE_CACHE:
+        model_path = MODELS_DIR / f"{task_name}_best_pipeline.joblib"
+        if not model_path.exists():
+            raise FileNotFoundError(f"Eğitilmiş model bulunamadı: {model_path}")
+        _BUNDLE_CACHE[task_name] = joblib.load(model_path)
+
+    bundle = _BUNDLE_CACHE[task_name]
+    feat = _EXTRACTOR_SINGLETON.extract_single(patch_bgr).reshape(1, -1)
     feat_scaled = bundle["scaler"].transform(feat)
 
     pred = int(bundle["model"].predict(feat_scaled)[0])

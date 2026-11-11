@@ -24,15 +24,47 @@ def is_inside_or_near(person_box: Tuple[int, int, int, int], item_box: Tuple[int
     return (px1 - margin_x <= ix <= px2 + margin_x) and (py1 - margin_y <= iy <= py2 + margin_y)
 
 
-def compute_spark_brightness_ratio(img_bgr: np.ndarray, tool_box: Tuple[int, int, int, int]) -> float:
-    """HSV Value kanalında (V > 240) parlama/kıvılcım piksel oranını hesaplar."""
+def compute_true_spark_ratio(img_bgr: np.ndarray, tool_box: Tuple[int, int, int, int]) -> float:
+    """
+    Güneşli beyaz duvarların veya parlak metal/süpürge yüzeylerinin (örn. 6857631)
+    yanlışlıkla 'Kıvılcım / Ark' sanılmasını engeller.
+    Gerçek kaynak/taşlama kıvılcımı için:
+    1) Ortamın genelinin aşırı parlak gün ışığı olmaması,
+    2) Alet kutusu içinde hem aşırı parlak çekirdek (V>245, S<35) hem de
+       etrafında yüksek doygunluklu ısı/kor halesi (turuncu/sarı/mavi ark) bulunması gerekir.
+    """
+    h_img, w_img = img_bgr.shape[:2]
     x1, y1, x2, y2 = tool_box
-    crop = img_bgr[max(0, y1):max(0, y2), max(0, x1):max(0, x2)]
+    x1, y1 = max(0, x1), max(0, y1)
+    x2, y2 = min(w_img, x2), min(h_img, y2)
+    crop = img_bgr[y1:y2, x1:x2]
     if crop.size == 0:
         return 0.0
+
+    # Arka plan genel parlaklık kontrolü: Güneşli açık hava / beyaz duvar ise kıvılcım değildir
+    scene_gray = cv2.cvtColor(cv2.resize(img_bgr, (120, 120)), cv2.COLOR_BGR2GRAY)
+    if float(np.percentile(scene_gray, 85)) > 205.0 and float(np.mean(scene_gray)) > 115.0:
+        return 0.0
+
     hsv = cv2.cvtColor(crop, cv2.COLOR_BGR2HSV)
-    high_val = hsv[:, :, 2] > 240
-    return float(np.sum(high_val)) / float(high_val.size)
+    # 1. Beyaz sıcak ark çekirdeği
+    core_mask = (hsv[:, :, 2] > 245) & (hsv[:, :, 1] < 35)
+    core_ratio = float(np.count_nonzero(core_mask)) / float(crop.shape[0] * crop.shape[1])
+
+    # 2. Çevresel kor / kıvılcım halesi (Parlak turuncu/sarı veya mavi kaynak arkı)
+    glow_mask = ((hsv[:, :, 0] <= 28) | (hsv[:, :, 0] >= 95)) & (hsv[:, :, 1] > 130) & (hsv[:, :, 2] > 210)
+    glow_ratio = float(np.count_nonzero(glow_mask)) / float(crop.shape[0] * crop.shape[1])
+
+    # Çekirdek çok büyükse (> %25) bu bir beyaz duvar/kağıttır, kıvılcım değildir
+    if core_ratio > 0.25 or glow_ratio < 0.015:
+        return 0.0
+
+    return core_ratio if core_ratio > 0.008 else 0.0
+
+
+def compute_spark_brightness_ratio(img_bgr: np.ndarray, tool_box: Tuple[int, int, int, int]) -> float:
+    """HSV Value kanalında (V > 240) parlama/kıvılcım piksel oranını hesaplar."""
+    return compute_true_spark_ratio(img_bgr, tool_box)
 
 
 def extract_scene_hazard_features(
@@ -68,8 +100,15 @@ def extract_scene_hazard_features(
             or len(local_objs.get("face-guard", [])) > 0
             or len(local_objs.get("face-mask-medical", [])) > 0
         )
-        has_helmet = len(local_objs.get("helmet", [])) > 0
-        has_vest = len(local_objs.get("safety-vest", [])) > 0
+        has_helmet = (
+            len(local_objs.get("helmet", [])) > 0
+            or len(local_objs.get("ear-mufs", [])) > 0
+        )
+        has_vest = (
+            len(local_objs.get("safety-vest", [])) > 0
+            or len(local_objs.get("safety-suit", [])) > 0
+            or len(local_objs.get("medical-suit", [])) > 0
+        )
 
         missing_ppe = (
             (0 if has_gloves else 1)
@@ -113,9 +152,9 @@ def extract_scene_hazard_features(
 
         # Potansiyel Tehlike Karar Kriteri
         hazard_label = int(
-            (norm_hand_dist < 0.28 and not has_gloves)
-            or (norm_face_dist < 0.35 and not has_eye_face)
-            or (spark_ratio > 0.05 and not has_eye_face)
+            (norm_hand_dist < 0.26 and not has_gloves)
+            or (norm_face_dist < 0.34 and not has_eye_face)
+            or (spark_ratio > 0.015 and not has_eye_face)
             or (missing_ppe >= 2)
         )
 
@@ -141,7 +180,10 @@ def build_sh17_hazard_dataset(loader: SH17DataLoader, split_file: str = "train_f
         img_path = loader._find_image_path(stem)
         if img_path is None:
             continue
-        img = cv2.imread(str(img_path))
+        try:
+            img = cv2.imread(str(img_path))
+        except Exception:
+            continue
         if img is None:
             continue
         h, w = img.shape[:2]

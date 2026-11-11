@@ -1,8 +1,8 @@
 ,Potential_Hazard_Label
 Potential_Hazard_Label,1.0
-Missing_PPE_Count,0.672
-Has_Tool,0.0538
-Spark_Brightness_Ratio,0.0317
-Tool_Area_Ratio,0.0291
-Norm_Tool_Face_Dist,-0.0562
-Norm_Tool_BareHand_Dist,-0.069
+Missing_PPE_Count,0.7433
+Has_Tool,0.0478
+Tool_Area_Ratio,0.0379
+Spark_Brightness_Ratio,0.0175
+Norm_Tool_Face_Dist,-0.0453
+Norm_Tool_BareHand_Dist,-0.0868

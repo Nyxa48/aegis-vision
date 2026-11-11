@@ -61,8 +61,11 @@ HOG_PARAMS = {
     "_nbins": 9
 }
 
-# 6. HİPERPARAMETRE ARAMA UZAYI (GridSearchCV)
+# 6. VERİ ÇOĞALTMA (AUGMENTATION) VE HİPERPARAMETRE ARAMA UZAYI (GridSearchCV)
+AUG_ROTATION_ANGLES = (-12, 12)
+
 SVM_PARAM_GRID = {
-    "C": [0.1, 1.0, 10.0],
-    "kernel": ["linear", "rbf"]
+    "C": [1.0, 5.0, 10.0, 20.0],
+    "kernel": ["linear", "rbf"],
+    "gamma": ["scale"]
 }

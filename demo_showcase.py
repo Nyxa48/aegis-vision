@@ -15,10 +15,14 @@ import numpy as np
 
 from configs.params import SH17_DIR, RESULTS_DIR
 from src.data_loader import SH17DataLoader, box_overlap_ratio
-from src.hsv_contour import create_combined_ppe_mask, extract_hsv_contour_features
+from src.hsv_contour import (
+    create_combined_ppe_mask,
+    extract_hsv_contour_features,
+    render_hog_orientation_canvas,
+)
 from src.hog_models import predict_single_patch
 from src.haar_detector import HaarCascadeAnalyzer
-from src.hazard_analyzer import box_center, euclidean_dist
+from src.hazard_analyzer import box_center, euclidean_dist, compute_true_spark_ratio
 
 DEMO_DIR = ROOT_DIR / "demo_images"
 SCENES_META_PATH = DEMO_DIR / "demo_scenes.json"
@@ -28,44 +32,6 @@ COL_RED = (45, 55, 240)       # 0: Korumasız
 COL_AMBER = (0, 185, 255)     # -1: Belirsiz (Kafa Dönük / Silüet / Kadraj Dışı)
 COL_CYAN = (255, 210, 0)      # Alet / Ekipman
 COL_WHITE = (245, 245, 245)
-
-
-def compute_true_spark_ratio(img_bgr: np.ndarray, tool_box: Tuple[int, int, int, int]) -> float:
-    """
-    Güneşli beyaz duvarların veya parlak metal/süpürge yüzeylerinin (örn. 6857631)
-    yanlışlıkla 'Kıvılcım / Ark' sanılmasını engeller.
-    Gerçek kaynak/taşlama kıvılcımı için:
-    1) Ortamın genelinin aşırı parlak gün ışığı olmaması,
-    2) Alet kutusu içinde hem aşırı parlak çekirdek (V>245, S<35) hem de
-       etrafında yüksek doygunluklu ısı/kor halesi (turuncu/sarı/mavi ark) bulunması gerekir.
-    """
-    h_img, w_img = img_bgr.shape[:2]
-    x1, y1, x2, y2 = tool_box
-    x1, y1 = max(0, x1), max(0, y1)
-    x2, y2 = min(w_img, x2), min(h_img, y2)
-    crop = img_bgr[y1:y2, x1:x2]
-    if crop.size == 0:
-        return 0.0
-
-    # Arka plan genel parlaklık kontrolü: Güneşli açık hava / beyaz duvar ise kıvılcım değildir
-    scene_gray = cv2.cvtColor(cv2.resize(img_bgr, (120, 120)), cv2.COLOR_BGR2GRAY)
-    if float(np.percentile(scene_gray, 85)) > 205.0 and float(np.mean(scene_gray)) > 115.0:
-        return 0.0
-
-    hsv = cv2.cvtColor(crop, cv2.COLOR_BGR2HSV)
-    # 1. Beyaz sıcak ark çekirdeği
-    core_mask = (hsv[:, :, 2] > 245) & (hsv[:, :, 1] < 35)
-    core_ratio = float(np.count_nonzero(core_mask)) / float(crop.shape[0] * crop.shape[1])
-
-    # 2. Çevresel kor / kıvılcım halesi (Parlak turuncu/sarı veya mavi kaynak arkı)
-    glow_mask = ((hsv[:, :, 0] <= 28) | (hsv[:, :, 0] >= 95)) & (hsv[:, :, 1] > 130) & (hsv[:, :, 2] > 210)
-    glow_ratio = float(np.count_nonzero(glow_mask)) / float(crop.shape[0] * crop.shape[1])
-
-    # Çekirdek çok büyükse (> %25) bu bir beyaz duvar/kağıttır, kıvılcım değildir
-    if core_ratio > 0.25 or glow_ratio < 0.015:
-        return 0.0
-
-    return core_ratio if core_ratio > 0.008 else 0.0
 
 
 def resolve_scene_annotations(img_path: Path, img_bgr: np.ndarray) -> Tuple[List[Dict], str]:
@@ -115,29 +81,8 @@ def resolve_scene_annotations(img_path: Path, img_bgr: np.ndarray) -> Tuple[List
 
 
 def draw_hog_orientations(gray_img: np.ndarray, cell_size: int = 8) -> np.ndarray:
-    h, w = gray_img.shape
-    gx = cv2.Sobel(gray_img, cv2.CV_32F, 1, 0, ksize=3)
-    gy = cv2.Sobel(gray_img, cv2.CV_32F, 0, 1, ksize=3)
-    mag, ang = cv2.cartToPolar(gx, gy, angleInDegrees=False)
-
-    canvas = cv2.cvtColor((gray_img * 0.35).astype(np.uint8), cv2.COLOR_GRAY2BGR)
-    max_mag = float(np.max(mag)) + 1e-5
-
-    for y in range(0, h, cell_size):
-        for x in range(0, w, cell_size):
-            cell_m = mag[y:y + cell_size, x:x + cell_size]
-            cell_a = ang[y:y + cell_size, x:x + cell_size]
-            mean_m = float(np.mean(cell_m)) / max_mag
-            if mean_m < 0.08:
-                continue
-
-            dom_ang = float(np.mean(cell_a)) + (np.pi / 2.0)
-            cx, cy = x + cell_size // 2, y + cell_size // 2
-            length = max(2.0, min(cell_size * 0.48, mean_m * cell_size * 1.4))
-            dx = int(np.cos(dom_ang) * length)
-            dy = int(np.sin(dom_ang) * length)
-            cv2.line(canvas, (cx - dx, cy - dy), (cx + dx, cy + dy), (0, 255, 255), 1, cv2.LINE_AA)
-    return canvas
+    """Delegates to shared render_hog_orientation_canvas in src.hsv_contour."""
+    return render_hog_orientation_canvas(gray_img, cell_size=cell_size)
 
 
 def rects_intersect(r1: Tuple[int, int, int, int], r2: Tuple[int, int, int, int]) -> bool:
@@ -383,10 +328,6 @@ def evaluate_region_with_uncertainty(
             prob = max(prob, min(0.96, 0.55 + 0.40 * sil_sol))
             used_silhouette_dome = True
 
-    if has_verified_protection and prob < 0.65:
-        pred = 1
-        prob = max(prob, 0.88)
-
     mask_bgr = cv2.cvtColor(mask, cv2.COLOR_GRAY2BGR)
     cnt_vis = orig.copy()
     contours, _ = cv2.findContours(mask, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
@@ -405,11 +346,18 @@ def evaluate_region_with_uncertainty(
     status_str = f"{'KORUMALI (1)' if pred == 1 else 'KORUMASIZ (0)'}{mode_suffix} | Guven: %{decision_conf*100:.1f}"
     status_col = COL_GREEN if pred == 1 else COL_RED
 
-    if 0.40 <= prob <= 0.60 and not has_verified_protection and not used_silhouette_dome:
-        status = -1
-        status_str = f"BELIRSIZ (-1) | Sinir Skor: %{prob*100:.1f}"
-        short_tag = f"BELIRSIZ (%{prob*100:.0f})"
-        status_col = COL_AMBER
+    # Dusuk isik / siluet veya sinir olasilik bolgesi icin BELIRSIZ (-1) kontrolu
+    if not used_silhouette_dome:
+        if feats[8] < 0.14:
+            status = -1
+            status_str = f"BELIRSIZ (-1) | Dusuk Isik / Siluet (V={feats[8]:.2f})"
+            short_tag = "BELIRSIZ (Siluet)"
+            status_col = COL_AMBER
+        elif 0.38 <= prob <= 0.62:
+            status = -1
+            status_str = f"BELIRSIZ (-1) | Sinir Skor: %{prob*100:.1f}"
+            short_tag = f"BELIRSIZ (%{prob*100:.0f})"
+            status_col = COL_AMBER
 
     tiles = [cv2.resize(t, (tile_w, tile_h)) for t in (orig, clahe_bgr, mask_bgr, cnt_vis, hog_vis)]
     strip = np.hstack(tiles)
@@ -991,10 +939,10 @@ def run_interactive_demo(
         key = cv2.waitKey(0) & 0xFF
         if key in (ord("q"), ord("Q"), 27):
             break
-        elif key in (ord("n"), ord("N"), 83):
+        elif key in (ord("n"), ord("N")):
             idx = (idx + 1) % len(scenes)
             worker_idx = 0
-        elif key in (ord("p"), ord("P"), 81):
+        elif key in (ord("p"), ord("P")):
             idx = (idx - 1) % len(scenes)
             worker_idx = 0
         elif key in (ord("w"), ord("W")):

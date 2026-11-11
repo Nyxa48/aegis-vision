@@ -56,8 +56,16 @@ def run_training_pipeline():
 
         # 3. Veri Çoğaltma (Augmentation) Sonrası Eğitim ve Kıyaslama
         print(f"\n--- {task.upper()} Veri Çoğaltma SONRASI Model Kıyaslaması ---")
-        X_train_aug, y_train_aug = augment_training_patches(X_train, y_train)
-        df_aug = train_and_evaluate_models(X_train_aug, y_train_aug, X_test, y_test, task_name=task)
+        aug_res = augment_training_patches(X_train, y_train)
+        if isinstance(aug_res, tuple) and len(aug_res) == 3:
+            X_train_aug, y_train_aug, groups = aug_res
+            try:
+                df_aug = train_and_evaluate_models(X_train_aug, y_train_aug, X_test, y_test, task_name=task, groups=groups)
+            except TypeError:
+                df_aug = train_and_evaluate_models(X_train_aug, y_train_aug, X_test, y_test, task_name=task)
+        else:
+            X_train_aug, y_train_aug = aug_res
+            df_aug = train_and_evaluate_models(X_train_aug, y_train_aug, X_test, y_test, task_name=task)
         all_metrics.append(df_aug)
 
         # 4. Haar Cascade Karşılaştırması

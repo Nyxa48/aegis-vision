@@ -13,7 +13,11 @@ import seaborn as sns
 
 from configs.params import RESULTS_DIR, PROCESSED_DIR, SH17_DIR
 from src.data_loader import SH17DataLoader
-from src.hsv_contour import create_combined_ppe_mask, extract_hsv_contour_features
+from src.hsv_contour import (
+    create_combined_ppe_mask,
+    extract_hsv_contour_features,
+    render_hog_orientation_canvas,
+)
 
 plt.style.use("seaborn-v0_8-whitegrid" if "seaborn-v0_8-whitegrid" in plt.style.available else "default")
 plt.rcParams["font.family"] = "sans-serif"
@@ -78,8 +82,8 @@ def plot_1_algorithm_comparison_dashboard():
         for i, (_, row) in enumerate(sub.iterrows()):
             vals = [row[m] if pd.notna(row[m]) else 0.0 for m in metrics_to_plot]
             offset = (i - (len(sub) - 1) / 2.0) * width
-            label_With_fps = f"{row['Algorithm']} ({row['FPS']:.0f} FPS)"
-            bars = ax.bar(x + offset, vals, width=width * 0.92, label=label_With_fps if 'label_with_fps' in locals() else f"{row['Algorithm']} | Hız: {row['FPS']:.0f} FPS", color=palette[i % len(palette)], edgecolor="black", linewidth=0.6)
+            bar_label = f"{row['Algorithm']} | Hız: {row['FPS']:.0f} FPS"
+            bars = ax.bar(x + offset, vals, width=width * 0.92, label=bar_label, color=palette[i % len(palette)], edgecolor="black", linewidth=0.6)
 
             for bar in bars:
                 h = bar.get_height()
@@ -365,33 +369,9 @@ def _draw_hog_cell_orientations(gray_img: np.ndarray, cell_size: int = 8) -> np.
     """
     64x64 gri görüntü üzerinde 8x8 hücrelerin baskın gradyan yönelimlerini
     gerçek vektör çizgileri olarak çizer (HOG'un ne gördüğünü somutlaştırır).
+    src.hsv_contour.render_hog_orientation_canvas modülüne delege eder.
     """
-    h, w = gray_img.shape
-    gx = cv2.Sobel(gray_img, cv2.CV_32F, 1, 0, ksize=3)
-    gy = cv2.Sobel(gray_img, cv2.CV_32F, 0, 1, ksize=3)
-    mag, ang = cv2.cartToPolar(gx, gy, angleInDegrees=False)
-
-    canvas = cv2.cvtColor( (gray_img * 0.35).astype(np.uint8), cv2.COLOR_GRAY2BGR )
-    max_mag = float(np.max(mag)) + 1e-5
-
-    for y in range(0, h, cell_size):
-        for x in range(0, w, cell_size):
-            cell_m = mag[y:y + cell_size, x:x + cell_size]
-            cell_a = ang[y:y + cell_size, x:x + cell_size]
-            mean_m = float(np.mean(cell_m)) / max_mag
-            if mean_m < 0.08:
-                continue
-
-            # Gradyana dik olan kenar yönelimi
-            dominant_angle = float(np.mean(cell_a)) + (np.pi / 2.0)
-            cx, cy = x + cell_size // 2, y + cell_size // 2
-            length = max(2.0, min(cell_size * 0.48, mean_m * cell_size * 1.4))
-
-            dx = int(np.cos(dominant_angle) * length)
-            dy = int(np.sin(dominant_angle) * length)
-            cv2.line(canvas, (cx - dx, cy - dy), (cx + dx, cy + dy), (0, 255, 255), 1, cv2.LINE_AA)
-
-    return canvas
+    return render_hog_orientation_canvas(gray_img, cell_size=cell_size)
 
 
 def _get_real_or_cached_samples() -> dict:
