@@ -1,6 +1,5 @@
 import time
 import warnings
-from pathlib import Path
 from typing import Dict, Optional, Tuple
 import cv2
 import joblib
@@ -18,7 +17,7 @@ from sklearn.metrics import (
 )
 
 from configs.params import HOG_PARAMS, SVM_PARAM_GRID, AUG_ROTATION_ANGLES, RANDOM_SEED, ROOT_DIR
-from src.hsv_contour import extract_hsv_contour_features
+from src.hsv_contour import extract_hsv_patch_artifacts
 
 warnings.filterwarnings("ignore", category=FutureWarning)
 warnings.filterwarnings("ignore", category=UserWarning)
@@ -44,10 +43,8 @@ class HOGFeatureExtractor:
         gray_eq = self.clahe.apply(gray)
 
         hog_vec = self.hog.compute(gray_eq).flatten()
-        hsv_cnt_vec = extract_hsv_contour_features(resized)
+        hsv, _, _, hsv_cnt_vec = extract_hsv_patch_artifacts(resized)
 
-        blurred = cv2.GaussianBlur(resized, (3, 3), 0)
-        hsv = cv2.cvtColor(blurred, cv2.COLOR_BGR2HSV)
         total_px = float(resized.shape[0] * resized.shape[1])
         h_hist = cv2.calcHist([hsv], [0], None, [18], [0, 180]).flatten() / total_px
         s_hist = cv2.calcHist([hsv], [1], None, [8], [0, 256]).flatten() / total_px
@@ -61,6 +58,14 @@ class HOGFeatureExtractor:
 
 _BUNDLE_CACHE: Dict[str, dict] = {}
 _EXTRACTOR_SINGLETON: Optional[HOGFeatureExtractor] = None
+_AUG_VARIANTS_PER_SAMPLE = 2 + len(AUG_ROTATION_ANGLES)
+
+
+def _get_extractor() -> HOGFeatureExtractor:
+    global _EXTRACTOR_SINGLETON
+    if _EXTRACTOR_SINGLETON is None:
+        _EXTRACTOR_SINGLETON = HOGFeatureExtractor()
+    return _EXTRACTOR_SINGLETON
 
 
 def clear_model_cache() -> None:
@@ -107,7 +112,7 @@ def train_and_evaluate_models(
     task_name: str = "helmet",
     groups: Optional[np.ndarray] = None
 ) -> pd.DataFrame:
-    extractor = HOGFeatureExtractor()
+    extractor = _get_extractor()
 
     print(f"[{task_name.upper()}] Öznitelikler çıkarılıyor...")
     X_train_feat = extractor.extract_batch(X_train_patches)
@@ -117,9 +122,11 @@ def train_and_evaluate_models(
     X_test_feat = extractor.extract_batch(X_test_patches)
     feat_time = time.perf_counter() - t_feat_start
 
-    n_variants = 2 + len(AUG_ROTATION_ANGLES)
-    if groups is None and not task_name.endswith("_no_aug") and len(X_train_patches) % n_variants == 0:
-        groups = np.repeat(np.arange(len(X_train_patches) // n_variants, dtype=np.int32), n_variants)
+    if groups is None and not task_name.endswith("_no_aug") and len(X_train_patches) % _AUG_VARIANTS_PER_SAMPLE == 0:
+        groups = np.repeat(
+            np.arange(len(X_train_patches) // _AUG_VARIANTS_PER_SAMPLE, dtype=np.int32),
+            _AUG_VARIANTS_PER_SAMPLE
+        )
 
     if groups is not None:
         cv_splitter = StratifiedGroupKFold(n_splits=5)
@@ -150,25 +157,24 @@ def train_and_evaluate_models(
     X_train_scaled = scaler.fit_transform(X_train_feat)
     X_test_scaled = scaler.transform(X_test_feat)
 
-    models = {
-        f"HOG+HSV + SVM ({best_kernel}, C={best_c})": SVC(
-            C=best_c, kernel=best_kernel, gamma=best_gamma, probability=True, cache_size=1000, random_state=RANDOM_SEED
+    # CV içinde probability=False kullanarak gereksiz iç Platt scaling eğitimini atla
+    rf = RandomForestClassifier(n_estimators=150, max_depth=16, random_state=RANDOM_SEED, n_jobs=-1)
+    knn = KNeighborsClassifier(n_neighbors=5, n_jobs=-1)
+    candidates = [
+        (
+            f"HOG+HSV + SVM ({best_kernel}, C={best_c})",
+            SVC(C=best_c, kernel=best_kernel, gamma=best_gamma, probability=True, cache_size=1000, random_state=RANDOM_SEED),
+            SVC(C=best_c, kernel=best_kernel, gamma=best_gamma, probability=False, cache_size=1000, random_state=RANDOM_SEED),
         ),
-        "HOG+HSV + Random Forest": RandomForestClassifier(
-            n_estimators=150, max_depth=16, random_state=RANDOM_SEED, n_jobs=-1
-        ),
-        "HOG+HSV + k-NN (k=5)": KNeighborsClassifier(n_neighbors=5, n_jobs=-1)
-    }
+        ("HOG+HSV + Random Forest", rf, rf),
+        ("HOG+HSV + k-NN (k=5)", knn, knn),
+    ]
 
     results_list = []
     best_f1 = -1.0
     best_model_obj = None
 
-    for model_name, model in models.items():
-        cv_clf = (
-            SVC(C=best_c, kernel=best_kernel, gamma=best_gamma, probability=False, cache_size=1000, random_state=RANDOM_SEED)
-            if isinstance(model, SVC) else model
-        )
+    for model_name, model, cv_clf in candidates:
         fold_pipe = Pipeline([("scaler", StandardScaler()), ("clf", cv_clf)])
         cv_scores = cross_val_score(
             fold_pipe, X_train_feat, y_train, cv=cv_splitter, groups=groups, scoring="accuracy", n_jobs=-1
@@ -220,9 +226,7 @@ def train_and_evaluate_models(
 
 
 def predict_single_patch(patch_bgr: np.ndarray, task_name: str = "helmet") -> Tuple[int, float]:
-    global _EXTRACTOR_SINGLETON
-    if _EXTRACTOR_SINGLETON is None:
-        _EXTRACTOR_SINGLETON = HOGFeatureExtractor()
+    extractor = _get_extractor()
 
     if task_name not in _BUNDLE_CACHE:
         model_path = MODELS_DIR / f"{task_name}_best_pipeline.joblib"
@@ -231,7 +235,7 @@ def predict_single_patch(patch_bgr: np.ndarray, task_name: str = "helmet") -> Tu
         _BUNDLE_CACHE[task_name] = joblib.load(model_path)
 
     bundle = _BUNDLE_CACHE[task_name]
-    feat = _EXTRACTOR_SINGLETON.extract_single(patch_bgr).reshape(1, -1)
+    feat = extractor.extract_single(patch_bgr).reshape(1, -1)
     feat_scaled = bundle["scaler"].transform(feat)
 
     pred = int(bundle["model"].predict(feat_scaled)[0])

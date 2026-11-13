@@ -4,7 +4,6 @@ from typing import Dict, List, Tuple, Optional
 import xml.etree.ElementTree as ET
 import cv2
 import numpy as np
-import pandas as pd
 
 from configs.params import (
     SH17_CLASSES,
@@ -13,8 +12,10 @@ from configs.params import (
     TASK_MIN_BOX_SIZE,
     PATCH_SIZE,
     OVERLAP_IOU_THRESH,
+    OVERLAP_RATIO_THRESH,
     MAX_SAMPLES_PER_CLASS,
-    RANDOM_SEED
+    RANDOM_SEED,
+    TASK_PPE_SPEC
 )
 
 
@@ -91,14 +92,14 @@ class SH17DataLoader:
         self.corrupted_files: List[str] = []
         self.discarded_small_boxes: int = 0
 
-    def _find_image_path(self, stem: str) -> Optional[Path]:
+    def find_image_path(self, stem: str) -> Optional[Path]:
         for ext in (".jpg", ".jpeg", ".png", ".JPG", ".PNG"):
             p = self.img_dir / f"{stem}{ext}"
             if p.exists():
                 return p
         return None
 
-    def _parse_annotations(
+    def parse_annotations(
         self, stem: str, img_w: int = 0, img_h: int = 0, min_box_size: int = MIN_BOX_SIZE
     ) -> List[BoxAnnotation]:
         boxes: List[BoxAnnotation] = []
@@ -188,51 +189,27 @@ class SH17DataLoader:
         with open(split_path, "r", encoding="utf-8") as f:
             return [Path(line.strip()).stem for line in f if line.strip()]
 
-    def _get_xml_dimensions(self, stem: str) -> Tuple[int, int]:
-        xml_path = self.voc_dir / f"{stem}.xml"
-        if xml_path.exists():
-            try:
-                tree = ET.parse(xml_path)
-                sz = tree.getroot().find("size")
-                if sz is not None:
-                    w = int(float(sz.findtext("width", "0")))
-                    h = int(float(sz.findtext("height", "0")))
-                    if w > 0 and h > 0:
-                        return w, h
-            except Exception:
-                pass
-        return 0, 0
-
     def extract_binary_task_patches(
         self, split_filename: str, task: str = "helmet"
     ) -> Tuple[np.ndarray, np.ndarray]:
+        if task not in TASK_PPE_SPEC:
+            raise ValueError("task parametresi 'helmet', 'vest' veya 'mask' olmalıdır.")
+
+        spec = TASK_PPE_SPEC[task]
+        pos_classes = spec["pos"]
+        protecting_classes = spec["protecting"]
+        base_cls = spec["base"]
+
         stems = self.load_split_stems(split_filename)
         pos_cands: List[Tuple[str, Tuple[int, int, int, int]]] = []
         neg_cands: List[Tuple[str, Tuple[int, int, int, int]]] = []
         min_sz = TASK_MIN_BOX_SIZE.get(task, MIN_BOX_SIZE)
         self.discarded_small_boxes = 0
 
-        if task == "helmet":
-            pos_classes = {"helmet"}
-            protecting_classes = {"helmet", "ear-mufs"}
-            base_cls = "head"
-        elif task == "vest":
-            pos_classes = {"safety-vest"}
-            protecting_classes = {"safety-vest", "safety-suit", "medical-suit"}
-            base_cls = "person"
-        elif task == "mask":
-            pos_classes = {"face-mask-medical", "face-guard"}
-            protecting_classes = {"face-mask-medical", "face-guard", "glasses"}
-            base_cls = "face"
-        else:
-            raise ValueError("task parametresi 'helmet', 'vest' veya 'mask' olmalıdır.")
-
         for stem in stems:
-            boxes = self._parse_annotations(stem, 0, 0, min_box_size=min_sz)
+            boxes = self.parse_annotations(stem, 0, 0, min_box_size=min_sz)
             if not boxes:
                 continue
-            w = max((b.xmax for b in boxes), default=99999)
-            h = max((b.ymax for b in boxes), default=99999)
 
             pos_boxes = [b.coords for b in boxes if b.class_name in pos_classes]
             prot_boxes = [b.coords for b in boxes if b.class_name in protecting_classes]
@@ -253,7 +230,7 @@ class SH17DataLoader:
 
             for bb in base_boxes:
                 has_equipment = any(
-                    compute_iou(bb, pb) > OVERLAP_IOU_THRESH or box_overlap_ratio(pb, bb) > 0.28
+                    compute_iou(bb, pb) > OVERLAP_IOU_THRESH or box_overlap_ratio(pb, bb) > OVERLAP_RATIO_THRESH
                     for pb in prot_boxes
                 )
                 if not has_equipment:
@@ -290,7 +267,7 @@ class SH17DataLoader:
         neg_out: List[Optional[np.ndarray]] = [None] * len(neg_cands)
 
         for stem, reqs in reqs_by_stem.items():
-            img_path = self._find_image_path(stem)
+            img_path = self.find_image_path(stem)
             if img_path is None:
                 self.corrupted_files.append(stem)
                 continue

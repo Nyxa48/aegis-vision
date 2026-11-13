@@ -1,9 +1,16 @@
-from pathlib import Path
 from typing import Dict, List, Tuple
 import cv2
 import numpy as np
 import pandas as pd
 
+from configs.params import (
+    HAZARD_FACE_DIST_THRESH,
+    HAZARD_HAND_DIST_THRESH,
+    HAZARD_SPARK_RATIO_THRESH,
+    PPE_FACE_PROTECTING_CLASSES,
+    PPE_HEAD_PROTECTING_CLASSES,
+    PPE_VEST_PROTECTING_CLASSES,
+)
 from src.data_loader import SH17DataLoader, BoxAnnotation
 
 
@@ -63,7 +70,7 @@ def compute_true_spark_ratio(img_bgr: np.ndarray, tool_box: Tuple[int, int, int,
 
 
 def compute_spark_brightness_ratio(img_bgr: np.ndarray, tool_box: Tuple[int, int, int, int]) -> float:
-    """HSV Value kanalında (V > 240) parlama/kıvılcım piksel oranını hesaplar."""
+    """compute_true_spark_ratio için geriye dönük uyumlu çağrı."""
     return compute_true_spark_ratio(img_bgr, tool_box)
 
 
@@ -92,30 +99,12 @@ def extract_scene_hazard_features(
                 local_objs.setdefault(b.class_name, []).append(b.coords)
 
         tools = local_objs.get("tools", [])
-        has_tool = 1.0 if len(tools) > 0 else 0.0
+        has_gloves = bool(local_objs.get("gloves"))
+        has_eye_face = any(local_objs.get(c) for c in PPE_FACE_PROTECTING_CLASSES)
+        has_helmet = any(local_objs.get(c) for c in PPE_HEAD_PROTECTING_CLASSES)
+        has_vest = any(local_objs.get(c) for c in PPE_VEST_PROTECTING_CLASSES)
 
-        has_gloves = len(local_objs.get("gloves", [])) > 0
-        has_eye_face = (
-            len(local_objs.get("glasses", [])) > 0
-            or len(local_objs.get("face-guard", [])) > 0
-            or len(local_objs.get("face-mask-medical", [])) > 0
-        )
-        has_helmet = (
-            len(local_objs.get("helmet", [])) > 0
-            or len(local_objs.get("ear-mufs", [])) > 0
-        )
-        has_vest = (
-            len(local_objs.get("safety-vest", [])) > 0
-            or len(local_objs.get("safety-suit", [])) > 0
-            or len(local_objs.get("medical-suit", [])) > 0
-        )
-
-        missing_ppe = (
-            (0 if has_gloves else 1)
-            + (0 if has_eye_face else 1)
-            + (0 if has_helmet else 1)
-            + (0 if has_vest else 1)
-        )
+        missing_ppe = sum(not ok for ok in (has_gloves, has_eye_face, has_helmet, has_vest))
 
         if not tools:
             records.append({
@@ -148,18 +137,18 @@ def extract_scene_hazard_features(
         else:
             norm_hand_dist = 1.0
 
-        spark_ratio = compute_spark_brightness_ratio(img_bgr, closest_tool)
+        spark_ratio = compute_true_spark_ratio(img_bgr, closest_tool)
 
         # Potansiyel Tehlike Karar Kriteri
         hazard_label = int(
-            (norm_hand_dist < 0.26 and not has_gloves)
-            or (norm_face_dist < 0.34 and not has_eye_face)
-            or (spark_ratio > 0.015 and not has_eye_face)
+            (norm_hand_dist < HAZARD_HAND_DIST_THRESH and not has_gloves)
+            or (norm_face_dist < HAZARD_FACE_DIST_THRESH and not has_eye_face)
+            or (spark_ratio > HAZARD_SPARK_RATIO_THRESH and not has_eye_face)
             or (missing_ppe >= 2)
         )
 
         records.append({
-            "Has_Tool": has_tool,
+            "Has_Tool": 1.0,
             "Norm_Tool_Face_Dist": round(norm_face_dist, 4),
             "Norm_Tool_BareHand_Dist": round(norm_hand_dist, 4),
             "Tool_Area_Ratio": round(tool_area_ratio, 4),
@@ -177,7 +166,7 @@ def build_sh17_hazard_dataset(loader: SH17DataLoader, split_file: str = "train_f
     all_rows = []
 
     for stem in stems:
-        img_path = loader._find_image_path(stem)
+        img_path = loader.find_image_path(stem)
         if img_path is None:
             continue
         try:
@@ -187,7 +176,7 @@ def build_sh17_hazard_dataset(loader: SH17DataLoader, split_file: str = "train_f
         if img is None:
             continue
         h, w = img.shape[:2]
-        boxes = loader._parse_annotations(stem, w, h)
+        boxes = loader.parse_annotations(stem, w, h)
         rows = extract_scene_hazard_features(img, boxes)
         all_rows.extend(rows)
 

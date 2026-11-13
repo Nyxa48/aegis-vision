@@ -69,3 +69,45 @@ SVM_PARAM_GRID = {
     "kernel": ["linear", "rbf"],
     "gamma": ["scale"]
 }
+
+# 7. ORTAK KKD SINIF GRUPLARI, RİSK EŞİKLERİ VE BELİRSİZLİK SINIRLARI
+OVERLAP_RATIO_THRESH = 0.28
+
+PPE_HEAD_PROTECTING_CLASSES = ("helmet", "ear-mufs")
+PPE_VEST_PROTECTING_CLASSES = ("safety-vest", "safety-suit", "medical-suit")
+PPE_EYE_PROTECTING_CLASSES = ("glasses", "face-guard")
+PPE_MASK_POS_CLASSES = ("face-mask-medical", "face-guard")
+PPE_FACE_PROTECTING_CLASSES = ("face-mask-medical", "face-guard", "glasses")
+HEAVY_INDUSTRIAL_PPE_CLASSES = frozenset({
+    "helmet", "safety-vest", "safety-suit", "gloves", "face-guard", "ear-mufs", "medical-suit"
+})
+HEAD_LOCAL_CLASSES = (
+    "helmet", "head", "face", "face-mask-medical", "face-guard", "glasses", "ear-mufs"
+)
+
+TASK_PPE_SPEC = {
+    "helmet": {
+        "pos": frozenset({"helmet"}),
+        "protecting": frozenset(PPE_HEAD_PROTECTING_CLASSES),
+        "base": "head"
+    },
+    "vest": {
+        "pos": frozenset({"safety-vest"}),
+        "protecting": frozenset(PPE_VEST_PROTECTING_CLASSES),
+        "base": "person"
+    },
+    "mask": {
+        "pos": frozenset(PPE_MASK_POS_CLASSES),
+        "protecting": frozenset(PPE_FACE_PROTECTING_CLASSES),
+        "base": "face"
+    }
+}
+
+HAZARD_HAND_DIST_THRESH = 0.26
+HAZARD_FACE_DIST_THRESH = 0.34
+HAZARD_SPARK_RATIO_THRESH = 0.015
+
+PATCH_MIN_DIM = 14
+PATCH_DARK_VALUE_THRESH = 0.14
+PATCH_UNCERTAIN_PROB_RANGE = (0.38, 0.62)
+

@@ -14,9 +14,15 @@ import seaborn as sns
 from configs.params import RESULTS_DIR, PROCESSED_DIR, SH17_DIR
 from src.data_loader import SH17DataLoader
 from src.hsv_contour import (
-    create_combined_ppe_mask,
     extract_hsv_contour_features,
+    extract_hsv_patch_artifacts,
     render_hog_orientation_canvas,
+)
+
+_TASK_METRIC_GROUPS = (
+    ("helmet", ("helmet",)),
+    ("vest", ("vest",)),
+    ("mask", ("mask", "mask_vs_face_haar")),
 )
 
 plt.style.use("seaborn-v0_8-whitegrid" if "seaborn-v0_8-whitegrid" in plt.style.available else "default")
@@ -64,13 +70,7 @@ def plot_1_algorithm_comparison_dashboard():
     metrics_to_plot = ["Test_Accuracy", "Precision", "Recall", "F1_Score", "ROC_AUC"]
     metric_names_tr = ["Doğruluk (Accuracy)", "Kesinlik (Precision)", "Duyarlılık (Recall)", "F1-Skoru", "ROC-AUC"]
 
-    tasks = [
-        ("helmet", ["helmet"]),
-        ("vest", ["vest"]),
-        ("mask", ["mask", "mask_vs_face_haar"])
-    ]
-
-    for ax, (task_key, task_filter) in zip(axes, tasks):
+    for ax, (task_key, task_filter) in zip(axes, _TASK_METRIC_GROUPS):
         sub = df[df["Task"].isin(task_filter)].copy()
         if sub.empty:
             continue
@@ -196,13 +196,7 @@ def plot_3_grouped_confusion_matrices():
         return
 
     df = pd.read_csv(metrics_path)
-    task_groups = {
-        "helmet": ["helmet"],
-        "vest": ["vest"],
-        "mask": ["mask", "mask_vs_face_haar"]
-    }
-
-    for task_key, filter_list in task_groups.items():
+    for task_key, filter_list in _TASK_METRIC_GROUPS:
         sub = df[df["Task"].isin(filter_list)].copy()
         if sub.empty:
             continue
@@ -365,15 +359,6 @@ def plot_5_hazard_analysis_dashboard():
     print(f"[5/6] Potansiyel tehlike analizi panosu kaydedildi -> {out_path}")
 
 
-def _draw_hog_cell_orientations(gray_img: np.ndarray, cell_size: int = 8) -> np.ndarray:
-    """
-    64x64 gri görüntü üzerinde 8x8 hücrelerin baskın gradyan yönelimlerini
-    gerçek vektör çizgileri olarak çizer (HOG'un ne gördüğünü somutlaştırır).
-    src.hsv_contour.render_hog_orientation_canvas modülüne delege eder.
-    """
-    return render_hog_orientation_canvas(gray_img, cell_size=cell_size)
-
-
 def _get_real_or_cached_samples() -> dict:
     """
     Önce demo_images/ içinde kayıtlı gerçek örnek var mı bakar; yoksa ve SH17_DIR mevcutsa
@@ -432,24 +417,19 @@ def plot_6_real_pipeline_steps():
     if len(samples) == 1:
         axes = [axes]
 
+    clahe = cv2.createCLAHE(clipLimit=2.0, tileGridSize=(8, 8))
+
     for row_idx, (task_key, patch_bgr) in enumerate(samples.items()):
         orig = cv2.resize(patch_bgr, (64, 64))
         gray = cv2.cvtColor(orig, cv2.COLOR_BGR2GRAY)
-        clahe = cv2.createCLAHE(clipLimit=2.0, tileGridSize=(8, 8))
         clahe_img = clahe.apply(gray)
-
-        blurred = cv2.GaussianBlur(orig, (3, 3), 0)
-        hsv = cv2.cvtColor(blurred, cv2.COLOR_BGR2HSV)
-        mask = create_combined_ppe_mask(hsv)
 
         # Kontur, Convex Hull ve Ağırlık Merkezi (Centroid) Çizimi
         contour_vis = orig.copy()
-        feats = extract_hsv_contour_features(orig)
-        area_val, perim_val, ar_val, ext_val, sol_val, circ_val, col_ratio = feats[:7]
+        hsv, mask, cnt, feats = extract_hsv_patch_artifacts(orig)
+        sol_val, circ_val, col_ratio = feats[4], feats[5], feats[6]
 
-        contours, _ = cv2.findContours(mask, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
-        if contours:
-            cnt = max(contours, key=cv2.contourArea)
+        if cnt is not None:
             hull = cv2.convexHull(cnt)
             cv2.drawContours(contour_vis, [hull], -1, (0, 0, 255), 1)   # Kırmızı: Convex Hull
             cv2.drawContours(contour_vis, [cnt], -1, (0, 255, 0), 2)    # Yeşil: Kontur Sınırı
@@ -459,7 +439,7 @@ def plot_6_real_pipeline_steps():
                 cy = int(M["m01"] / M["m00"])
                 cv2.circle(contour_vis, (cx, cy), 3, (255, 255, 0), -1)
 
-        hog_vis = _draw_hog_cell_orientations(clahe_img, cell_size=8)
+        hog_vis = render_hog_orientation_canvas(clahe_img, cell_size=8)
 
         cols_data = [
             (f"1. Orijinal Kırpım\n({row_titles.get(task_key, task_key)})", cv2.cvtColor(orig, cv2.COLOR_BGR2RGB), None),

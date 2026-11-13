@@ -13,11 +13,24 @@ if str(ROOT_DIR) not in sys.path:
 import cv2
 import numpy as np
 
-from configs.params import SH17_DIR, RESULTS_DIR
+from configs.params import (
+    HAZARD_FACE_DIST_THRESH,
+    HAZARD_HAND_DIST_THRESH,
+    HAZARD_SPARK_RATIO_THRESH,
+    HEAD_LOCAL_CLASSES,
+    HEAVY_INDUSTRIAL_PPE_CLASSES,
+    PATCH_DARK_VALUE_THRESH,
+    PATCH_MIN_DIM,
+    PATCH_UNCERTAIN_PROB_RANGE,
+    PPE_EYE_PROTECTING_CLASSES,
+    PPE_FACE_PROTECTING_CLASSES,
+    PPE_VEST_PROTECTING_CLASSES,
+    RESULTS_DIR,
+    SH17_DIR,
+)
 from src.data_loader import SH17DataLoader, box_overlap_ratio
 from src.hsv_contour import (
-    create_combined_ppe_mask,
-    extract_hsv_contour_features,
+    extract_hsv_patch_artifacts,
     render_hog_orientation_canvas,
 )
 from src.hog_models import predict_single_patch
@@ -32,6 +45,42 @@ COL_RED = (45, 55, 240)       # 0: Korumasız
 COL_AMBER = (0, 185, 255)     # -1: Belirsiz (Kafa Dönük / Silüet / Kadraj Dışı)
 COL_CYAN = (255, 210, 0)      # Alet / Ekipman
 COL_WHITE = (245, 245, 245)
+
+_CLAHE = cv2.createCLAHE(clipLimit=2.0, tileGridSize=(8, 8))
+_DOME_CLOSE_KERNEL = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (5, 5))
+_RANK_PRIMARY_CLASSES = frozenset(("helmet", "tools", *PPE_VEST_PROTECTING_CLASSES))
+_RANK_SECONDARY_CLASSES = frozenset(("head", "face", *PPE_FACE_PROTECTING_CLASSES))
+
+_HAAR_ANALYZER_CACHE: Optional[HaarCascadeAnalyzer] = None
+_META_INDEX_CACHE: Tuple[Optional[int], str, Dict[str, List[Dict]]] = (None, "", {})
+
+
+def _get_haar_analyzer() -> HaarCascadeAnalyzer:
+    global _HAAR_ANALYZER_CACHE
+    if _HAAR_ANALYZER_CACHE is None:
+        _HAAR_ANALYZER_CACHE = HaarCascadeAnalyzer()
+    return _HAAR_ANALYZER_CACHE
+
+
+def _lookup_cached_scene_boxes(clean_stem: str) -> Optional[List[Dict]]:
+    global _META_INDEX_CACHE
+    if not SCENES_META_PATH.exists():
+        return None
+    try:
+        mtime_ns = SCENES_META_PATH.stat().st_mtime_ns
+        meta_key = str(SCENES_META_PATH)
+        if _META_INDEX_CACHE[0] != mtime_ns or _META_INDEX_CACHE[1] != meta_key:
+            with open(SCENES_META_PATH, "r", encoding="utf-8") as f:
+                cached_pool = json.load(f)
+            by_stem = {
+                item["stem"]: item["boxes"]
+                for item in cached_pool
+                if item.get("stem") and item.get("boxes")
+            }
+            _META_INDEX_CACHE = (mtime_ns, meta_key, by_stem)
+        return _META_INDEX_CACHE[2].get(clean_stem)
+    except (OSError, json.JSONDecodeError):
+        return None
 
 
 def resolve_scene_annotations(img_path: Path, img_bgr: np.ndarray) -> Tuple[List[Dict], str]:
@@ -52,7 +101,7 @@ def resolve_scene_annotations(img_path: Path, img_bgr: np.ndarray) -> Tuple[List
         txt_candidate = SH17_DIR / "labels" / f"{clean_stem}.txt"
         if xml_candidate.exists() or txt_candidate.exists():
             loader = SH17DataLoader(SH17_DIR)
-            parsed = loader._parse_annotations(clean_stem, w_img, h_img, min_box_size=18)
+            parsed = loader.parse_annotations(clean_stem, w_img, h_img, min_box_size=18)
             if parsed:
                 box_list = [
                     {
@@ -64,19 +113,12 @@ def resolve_scene_annotations(img_path: Path, img_bgr: np.ndarray) -> Tuple[List
                 return box_list, clean_stem
 
     # B. demo_scenes.json önbelleğinde bu stem kayıtlı mı kontrol et
-    if SCENES_META_PATH.exists():
-        try:
-            with open(SCENES_META_PATH, "r", encoding="utf-8") as f:
-                cached_pool = json.load(f)
-            for item in cached_pool:
-                if item.get("stem") == clean_stem and item.get("boxes"):
-                    return item["boxes"], clean_stem
-        except Exception:
-            pass
+    cached_boxes = _lookup_cached_scene_boxes(clean_stem)
+    if cached_boxes is not None:
+        return cached_boxes, clean_stem
 
     # C. Veri setinde olmayan tamamen harici fotoğraf: Çoklu İşçi ve KKD Tarayıcısını çalıştır
-    analyzer = HaarCascadeAnalyzer()
-    wild_boxes = analyzer.detect_all_workers_in_wild_image(img_bgr)
+    wild_boxes = _get_haar_analyzer().detect_all_workers_in_wild_image(img_bgr)
     return wild_boxes, clean_stem
 
 
@@ -208,7 +250,7 @@ def assign_objects_to_target_person(
             if ov < 0.20 and not (in_x and in_y):
                 continue
 
-            if c_name in ("helmet", "head", "face", "face-mask-medical", "face-guard", "glasses", "ear-mufs"):
+            if c_name in HEAD_LOCAL_CLASSES:
                 if item_pt[1] > (py1 + 0.44 * ph):
                     continue
                 if (item_h / float(ph)) < 0.05:
@@ -245,8 +287,7 @@ def detect_backlight_helmet_dome(gray_img: np.ndarray) -> Tuple[bool, np.ndarray
     blurred = cv2.GaussianBlur(gray_img, (5, 5), 0)
     _, sil_mask = cv2.threshold(blurred, 0, 255, cv2.THRESH_BINARY_INV + cv2.THRESH_OTSU)
 
-    kernel = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (5, 5))
-    sil_mask = cv2.morphologyEx(sil_mask, cv2.MORPH_CLOSE, kernel)
+    sil_mask = cv2.morphologyEx(sil_mask, cv2.MORPH_CLOSE, _DOME_CLOSE_KERNEL)
 
     dome_roi = sil_mask[:int(h * 0.75), :]
     contours, _ = cv2.findContours(dome_roi, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
@@ -269,6 +310,21 @@ def detect_backlight_helmet_dome(gray_img: np.ndarray) -> Tuple[bool, np.ndarray
     return is_helmet_dome, sil_mask, solidity, circularity
 
 
+def _build_strip_header(
+    width: int,
+    top_text: str,
+    top_color: Tuple[int, int, int],
+    top_scale: float,
+    bottom_text: str,
+    bottom_color: Tuple[int, int, int]
+) -> np.ndarray:
+    header = np.zeros((42, width, 3), dtype=np.uint8)
+    header[:] = (36, 36, 36)
+    cv2.putText(header, top_text, (8, 17), cv2.FONT_HERSHEY_SIMPLEX, top_scale, top_color, 1, cv2.LINE_AA)
+    cv2.putText(header, bottom_text, (8, 35), cv2.FONT_HERSHEY_SIMPLEX, 0.40, bottom_color, 1, cv2.LINE_AA)
+    return header
+
+
 def evaluate_region_with_uncertainty(
     patch_bgr: Optional[np.ndarray],
     title_prefix: str,
@@ -280,7 +336,7 @@ def evaluate_region_with_uncertainty(
 
     if patch_bgr is not None and patch_bgr.size > 0 and uncertainty_reason is None:
         h_p, w_p = patch_bgr.shape[:2]
-        if min(h_p, w_p) < 14:
+        if min(h_p, w_p) < PATCH_MIN_DIM:
             uncertainty_reason = f"Cok Uzak / Dusuk Cozunurluk ({w_p}x{h_p}px)"
 
     if patch_bgr is None or patch_bgr.size == 0 or uncertainty_reason is not None:
@@ -292,26 +348,21 @@ def evaluate_region_with_uncertainty(
 
         first_tile = cv2.resize(patch_bgr, (tile_w, tile_h)) if (patch_bgr is not None and patch_bgr.size > 0) else blank_tile.copy()
         strip = np.hstack([first_tile, blank_tile, blank_tile, blank_tile, blank_tile])
-
-        header = np.zeros((42, strip.shape[1], 3), dtype=np.uint8)
-        header[:] = (36, 36, 36)
-        cv2.putText(header, f"{title_prefix}: BELIRSIZ (-1)", (8, 17),
-                    cv2.FONT_HERSHEY_SIMPLEX, 0.44, COL_AMBER, 1, cv2.LINE_AA)
-        cv2.putText(header, f"Neden: {reason}", (8, 35),
-                    cv2.FONT_HERSHEY_SIMPLEX, 0.40, (215, 215, 215), 1, cv2.LINE_AA)
+        header = _build_strip_header(
+            strip.shape[1],
+            f"{title_prefix}: BELIRSIZ (-1)", COL_AMBER, 0.44,
+            f"Neden: {reason}", (215, 215, 215)
+        )
         return np.vstack([header, strip]), -1, 0.0, f"BELIRSIZ ({reason[:18]})"
 
     orig = cv2.resize(patch_bgr, (64, 64))
     pred, prob = predict_single_patch(orig, task_name=task_name)
 
     gray = cv2.cvtColor(orig, cv2.COLOR_BGR2GRAY)
-    clahe = cv2.createCLAHE(clipLimit=2.0, tileGridSize=(8, 8)).apply(gray)
+    clahe = _CLAHE.apply(gray)
     clahe_bgr = cv2.cvtColor(clahe, cv2.COLOR_GRAY2BGR)
 
-    blurred = cv2.GaussianBlur(orig, (3, 3), 0)
-    hsv = cv2.cvtColor(blurred, cv2.COLOR_BGR2HSV)
-    mask = create_combined_ppe_mask(hsv)
-    feats = extract_hsv_contour_features(orig)
+    _, mask, cnt, feats = extract_hsv_patch_artifacts(orig)
 
     solidity_val = feats[4]
     circ_val = feats[5]
@@ -327,17 +378,17 @@ def evaluate_region_with_uncertainty(
             pred = 1
             prob = max(prob, min(0.96, 0.55 + 0.40 * sil_sol))
             used_silhouette_dome = True
+            contours, _ = cv2.findContours(mask, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
+            cnt = max(contours, key=cv2.contourArea) if contours else None
 
     mask_bgr = cv2.cvtColor(mask, cv2.COLOR_GRAY2BGR)
     cnt_vis = orig.copy()
-    contours, _ = cv2.findContours(mask, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
-    if contours:
-        cnt = max(contours, key=cv2.contourArea)
+    if cnt is not None:
         hull = cv2.convexHull(cnt)
         cv2.drawContours(cnt_vis, [hull], -1, (0, 0, 255), 1)
         cv2.drawContours(cnt_vis, [cnt], -1, (0, 255, 0), 2)
 
-    hog_vis = draw_hog_orientations(clahe, cell_size=8)
+    hog_vis = render_hog_orientation_canvas(clahe, cell_size=8)
 
     decision_conf = prob if pred == 1 else (1.0 - prob)
     status = pred
@@ -348,12 +399,12 @@ def evaluate_region_with_uncertainty(
 
     # Dusuk isik / siluet veya sinir olasilik bolgesi icin BELIRSIZ (-1) kontrolu
     if not used_silhouette_dome:
-        if feats[8] < 0.14:
+        if feats[8] < PATCH_DARK_VALUE_THRESH:
             status = -1
             status_str = f"BELIRSIZ (-1) | Dusuk Isik / Siluet (V={feats[8]:.2f})"
             short_tag = "BELIRSIZ (Siluet)"
             status_col = COL_AMBER
-        elif 0.38 <= prob <= 0.62:
+        elif PATCH_UNCERTAIN_PROB_RANGE[0] <= prob <= PATCH_UNCERTAIN_PROB_RANGE[1]:
             status = -1
             status_str = f"BELIRSIZ (-1) | Sinir Skor: %{prob*100:.1f}"
             short_tag = f"BELIRSIZ (%{prob*100:.0f})"
@@ -361,14 +412,11 @@ def evaluate_region_with_uncertainty(
 
     tiles = [cv2.resize(t, (tile_w, tile_h)) for t in (orig, clahe_bgr, mask_bgr, cnt_vis, hog_vis)]
     strip = np.hstack(tiles)
-
-    header = np.zeros((42, strip.shape[1], 3), dtype=np.uint8)
-    header[:] = (36, 36, 36)
-    cv2.putText(header, f"{title_prefix}: {status_str}", (8, 17),
-                cv2.FONT_HERSHEY_SIMPLEX, 0.42, status_col, 1, cv2.LINE_AA)
-    cv2.putText(header, f"Solidity: {solidity_val:.2f} | Circ: {circ_val:.2f} | HSV Oran: %{hsv_ratio*100:.1f}", (8, 35),
-                cv2.FONT_HERSHEY_SIMPLEX, 0.40, (210, 210, 210), 1, cv2.LINE_AA)
-
+    header = _build_strip_header(
+        strip.shape[1],
+        f"{title_prefix}: {status_str}", status_col, 0.42,
+        f"Solidity: {solidity_val:.2f} | Circ: {circ_val:.2f} | HSV Oran: %{hsv_ratio*100:.1f}", (210, 210, 210)
+    )
     return np.vstack([header, strip]), status, prob, short_tag
 
 
@@ -396,10 +444,10 @@ def rank_and_filter_persons(
             if b["class_name"] == "person":
                 continue
             if box_overlap_ratio(tuple(b["coords"]), p_box) > 0.30:
-                if b["class_name"] in ("helmet", "safety-vest", "medical-suit", "safety-suit", "tools"):
+                if b["class_name"] in _RANK_PRIMARY_CLASSES:
                     part_score += 3
                     has_tool_or_ppe = True
-                elif b["class_name"] in ("head", "face", "face-mask-medical", "face-guard", "glasses"):
+                elif b["class_name"] in _RANK_SECONDARY_CLASSES:
                     part_score += 2
         scored.append((part_score, area_ratio, area, has_tool_or_ppe, p_box))
 
@@ -435,17 +483,19 @@ def prepare_cached_demo_pool(pool_size: int = 26, force_rebuild: bool = False) -
     stems = loader.load_split_stems("val_files.txt")
 
     candidates = []
-    heavy_industrial_ppe = {"helmet", "safety-vest", "safety-suit", "gloves", "face-guard", "ear-mufs", "medical-suit"}
 
     for stem in stems:
-        img_path = loader._find_image_path(stem)
+        img_path = loader.find_image_path(stem)
         if img_path is None:
             continue
         txt_path = loader.yolo_dir / f"{stem}.txt"
         if not txt_path.exists():
             continue
 
-        img = cv2.imread(str(img_path))
+        try:
+            img = cv2.imread(str(img_path))
+        except Exception:
+            continue
         if img is None:
             continue
         h, w = img.shape[:2]
@@ -454,12 +504,12 @@ def prepare_cached_demo_pool(pool_size: int = 26, force_rebuild: bool = False) -
         if float(np.mean(hsv_check[:, :, 1])) < 20.0:
             continue
 
-        boxes = loader._parse_annotations(stem, w, h, min_box_size=22)
+        boxes = loader.parse_annotations(stem, w, h, min_box_size=22)
         cls_names = {b.class_name for b in boxes}
 
         if "person" not in cls_names or "tools" not in cls_names:
             continue
-        active_heavy = cls_names.intersection(heavy_industrial_ppe)
+        active_heavy = cls_names.intersection(HEAVY_INDUSTRIAL_PPE_CLASSES)
         if not active_heavy:
             continue
 
@@ -548,58 +598,44 @@ def describe_worker_spatial_location(
     return f"{horiz}-{vert} ({plan_scale}, Kadraj Orani: %{area_ratio:.1f})"
 
 
-def build_dashboard_canvas(
-    img_bgr: np.ndarray,
-    boxes: List[Dict],
-    scene_title: str,
-    worker_idx: int = 0,
-    show_overlays: bool = True
-) -> Tuple[np.ndarray, int]:
-    canvas_w, canvas_h = 1380, 760
-    canvas = np.zeros((canvas_h, canvas_w, 3), dtype=np.uint8)
-    canvas[:] = (24, 24, 24)
+def _infer_environment_type(local_by_cls: Dict[str, List[Tuple[int, int, int, int]]]) -> str:
+    if "medical-suit" in local_by_cls:
+        return "Laboratuvar / Temiz Oda"
+    if "helmet" in local_by_cls or "safety-vest" in local_by_cls:
+        return "Insaat / Endustriyel Uretim"
+    return "Atolye / Saha Ortami"
 
-    h_img, w_img = img_bgr.shape[:2]
-    target_w, target_h = 840, 660
-    scale = min(target_w / float(w_img), target_h / float(h_img))
-    new_w, new_h = int(w_img * scale), int(h_img * scale)
-    display_scene = cv2.resize(img_bgr, (new_w, new_h), interpolation=cv2.INTER_AREA)
 
-    def to_scaled(rect: Tuple[int, int, int, int]) -> Tuple[int, int, int, int]:
-        return (int(rect[0] * scale), int(rect[1] * scale), int(rect[2] * scale), int(rect[3] * scale))
+def _crop_safe_rect(
+    img_bgr: np.ndarray, rect: Tuple[int, int, int, int], w_img: int, h_img: int
+) -> Tuple[np.ndarray, Tuple[int, int, int, int]]:
+    x1, y1, x2, y2 = rect
+    x1, y1 = max(0, x1), max(0, y1)
+    x2, y2 = min(w_img, max(x1 + 10, x2)), min(h_img, max(y1 + 10, y2))
+    return img_bgr[y1:y2, x1:x2], (x1, y1, x2, y2)
 
+
+def _resolve_worker_rois(
+    local_by_cls: Dict[str, List[Tuple[int, int, int, int]]],
+    p_ref: Tuple[int, int, int, int],
+    w_img: int,
+    h_img: int
+) -> Tuple[
+    Tuple[int, int, int, int], Optional[str],
+    Tuple[int, int, int, int], Optional[str],
+    Tuple[int, int, int, int], Optional[str]
+]:
+    px1, py1, px2, py2 = p_ref
+    pw, ph = max(1, px2 - px1), max(1, py2 - py1)
     h_uncertain_reason = None
     v_uncertain_reason = None
     m_uncertain_reason = None
-    has_verified_head = False
-    has_verified_vest = False
-    has_verified_face = False
-
-    raw_persons = [tuple(b["coords"]) for b in boxes if b["class_name"] == "person"]
-    ranked_persons = rank_and_filter_persons(raw_persons, boxes, w_img, h_img)
-    num_workers = len(ranked_persons)
-    active_idx = worker_idx % num_workers
-    p_ref = ranked_persons[active_idx]
-
-    px1, py1, px2, py2 = p_ref
-    pw, ph = max(1, px2 - px1), max(1, py2 - py1)
-
-    local_by_cls = assign_objects_to_target_person(active_idx, ranked_persons, boxes)
-
-    if "medical-suit" in local_by_cls:
-        env_type = "Laboratuvar / Temiz Oda"
-    elif "helmet" in local_by_cls or "safety-vest" in local_by_cls:
-        env_type = "Insaat / Endustriyel Uretim"
-    else:
-        env_type = "Atolye / Saha Ortami"
 
     # 1. BAŞ KORUMASI KUTUSU (Kafa kadraj dışıysa maskeyi kafa diye kopyalama!)
     if "helmet" in local_by_cls:
         h_rect = local_by_cls["helmet"][0]
-        has_verified_head = True
     elif "ear-mufs" in local_by_cls and "head" in local_by_cls:
         h_rect = local_by_cls["head"][0]
-        has_verified_head = True
     elif "head" in local_by_cls:
         hx1, hy1, hx2, hy2 = local_by_cls["head"][0]
         hw, hh = max(1, hx2 - hx1), max(1, hy2 - hy1)
@@ -609,8 +645,6 @@ def build_dashboard_canvas(
             min(w_img, int(hx2 + 0.15 * hw)),
             hy2
         )
-        if "face-guard" in local_by_cls and hy1 > 10:
-            has_verified_head = True
     else:
         h_rect = (int(px1 + 0.25 * pw), py1, int(px2 - 0.25 * pw), int(py1 + 0.18 * ph))
         h_uncertain_reason = "Kafa Kadraj Disi / Gorunmuyor"
@@ -618,39 +652,25 @@ def build_dashboard_canvas(
     # 2. YÜZ VE GÖZ KORUMASI KUTUSU
     if "face-mask-medical" in local_by_cls:
         m_rect = local_by_cls["face-mask-medical"][0]
-        has_verified_face = True
     elif "face-guard" in local_by_cls:
         m_rect = local_by_cls["face-guard"][0]
-        has_verified_face = True
     elif "face" in local_by_cls:
         m_rect = local_by_cls["face"][0]
-        if "glasses" in local_by_cls:
-            has_verified_face = True
     elif "glasses" in local_by_cls:
         gx1, gy1, gx2, gy2 = local_by_cls["glasses"][0]
         gh = max(12, gy2 - gy1)
         m_rect = (max(0, gx1 - 6), max(0, gy1 - int(0.3 * gh)), min(w_img, gx2 + 6), min(h_img, gy2 + int(1.4 * gh)))
-        has_verified_face = True
     else:
         hx1, hy1, hx2, hy2 = h_rect
         m_rect = (hx1, int(hy1 + (hy2 - hy1) * 0.40), hx2, hy2)
         m_uncertain_reason = "Kafa/Yuz Kadraj Disi" if h_uncertain_reason else "Kafa Donuk / Yuz Gorunmuyor"
 
     # 3. GÖVDE KORUMASI KUTUSU
-    if "safety-vest" in local_by_cls:
-        v_rect = local_by_cls["safety-vest"][0]
-        has_verified_vest = True
-    elif "safety-suit" in local_by_cls:
-        v_rect = local_by_cls["safety-suit"][0]
-        has_verified_vest = True
-    elif "medical-suit" in local_by_cls:
-        v_rect = local_by_cls["medical-suit"][0]
-        has_verified_vest = True
-    else:
+    v_rect = next((local_by_cls[cls_name][0] for cls_name in PPE_VEST_PROTECTING_CLASSES if cls_name in local_by_cls), None)
+    if v_rect is None:
         head_bottom_y = max(h_rect[3], m_rect[3]) if h_uncertain_reason is None else int(py1 + 0.18 * ph)
         torso_y1 = max(int(py1 + 0.22 * ph), head_bottom_y + 4)
-        torso_y2 = max(torso_y1 + 20, int(py1 + 0.78 * ph))
-        torso_y2 = min(py2, torso_y2)
+        torso_y2 = min(py2, max(torso_y1 + 20, int(py1 + 0.78 * ph)))
 
         if (py2 - head_bottom_y) < 35:
             v_rect = (int(px1 + 0.18 * pw), torso_y1, int(px2 - 0.18 * pw), min(h_img, torso_y1 + 40))
@@ -658,30 +678,25 @@ def build_dashboard_canvas(
         else:
             v_rect = (int(px1 + 0.18 * pw), torso_y1, int(px2 - 0.18 * pw), torso_y2)
 
+    return h_rect, h_uncertain_reason, m_rect, m_uncertain_reason, v_rect, v_uncertain_reason
+
+
+def _assess_spatial_hazards(
+    img_bgr: np.ndarray,
+    p_ref: Tuple[int, int, int, int],
+    local_by_cls: Dict[str, List[Tuple[int, int, int, int]]],
+    h_rect: Tuple[int, int, int, int],
+    h_stat: int,
+    v_stat: int,
+    m_stat: int,
+    env_type: str,
+    w_img: int,
+    h_img: int
+) -> Dict:
     tool_boxes = local_by_cls.get("tools", [])
     bare_hands = local_by_cls.get("hands", [])
     gloves_boxes = local_by_cls.get("gloves", [])
-    eye_boxes = local_by_cls.get("glasses", []) + local_by_cls.get("face-guard", [])
-
-    def safe_crop(rect):
-        x1, y1, x2, y2 = rect
-        x1, y1 = max(0, x1), max(0, y1)
-        x2, y2 = min(w_img, max(x1 + 10, x2)), min(h_img, max(y1 + 10, y2))
-        return img_bgr[y1:y2, x1:x2], (x1, y1, x2, y2)
-
-    h_crop, h_rect = safe_crop(h_rect)
-    v_crop, v_rect = safe_crop(v_rect)
-    m_crop, m_rect = safe_crop(m_rect)
-
-    strip_h, h_stat, h_prob, h_tag = evaluate_region_with_uncertainty(
-        h_crop, "1. BAS KORUMASI (Baret/Baslik)", "helmet", h_uncertain_reason, has_verified_head
-    )
-    strip_v, v_stat, v_prob, v_tag = evaluate_region_with_uncertainty(
-        v_crop, "2. GOVDE KORUMASI (Yelek/Onluk)", "vest", v_uncertain_reason, has_verified_vest
-    )
-    strip_m, m_stat, m_prob, m_tag = evaluate_region_with_uncertainty(
-        m_crop, "3. YUZ/GOZ KORUMASI (Maske/Gozluk)", "mask", m_uncertain_reason, has_verified_face
-    )
+    eye_boxes = [b for cls_name in PPE_EYE_PROTECTING_CLASSES for b in local_by_cls.get(cls_name, [])]
 
     has_tool = len(tool_boxes) > 0
     has_gloves = len(gloves_boxes) > 0
@@ -710,97 +725,223 @@ def build_dashboard_canvas(
     head_missing = 1 if (h_stat == 0 and not is_lab_env and not (is_workshop_env and not has_tool)) else 0
     vest_missing = 1 if (v_stat == 0 and not (is_workshop_env and not has_tool)) else 0
     face_missing = 1 if (m_stat == 0 and not has_eye_prot and has_tool) else 0
-    hand_missing = 1 if (has_tool and len(bare_hands) > 0 and not has_gloves and norm_hand_dist < 0.28) else 0
+    hand_missing = 1 if (has_tool and len(bare_hands) > 0 and not has_gloves and norm_hand_dist < HAZARD_HAND_DIST_THRESH) else 0
 
     confirmed_missing_ppe = head_missing + vest_missing + face_missing + hand_missing
     uncertain_count = sum(1 for s in (h_stat, v_stat, m_stat) if s == -1)
 
     hazard_reasons = []
-    if has_tool and norm_hand_dist < 0.26 and not has_gloves:
-        hazard_reasons.append(f"Ciplak El-Alet Yakinligi ({norm_hand_dist:.2f} < 0.26)")
-    if has_tool and norm_face_dist < 0.34 and m_stat == 0 and not has_eye_prot:
-        hazard_reasons.append(f"Alet Yuze Yakin ({norm_face_dist:.2f} < 0.34) & Korumasiz")
-    if has_tool and spark_ratio > 0.015 and m_stat == 0 and not has_eye_prot:
+    if has_tool and norm_hand_dist < HAZARD_HAND_DIST_THRESH and not has_gloves:
+        hazard_reasons.append(f"Ciplak El-Alet Yakinligi ({norm_hand_dist:.2f} < {HAZARD_HAND_DIST_THRESH})")
+    if has_tool and norm_face_dist < HAZARD_FACE_DIST_THRESH and m_stat == 0 and not has_eye_prot:
+        hazard_reasons.append(f"Alet Yuze Yakin ({norm_face_dist:.2f} < {HAZARD_FACE_DIST_THRESH}) & Korumasiz")
+    if has_tool and spark_ratio > HAZARD_SPARK_RATIO_THRESH and m_stat == 0 and not has_eye_prot:
         hazard_reasons.append(f"Kivilcim/Ark (%{spark_ratio*100:.1f}) & Yuz Korumasiz")
+
     worker_area_ratio = ((p_ref[2] - p_ref[0]) * (p_ref[3] - p_ref[1])) / float(max(1, w_img * h_img))
     if confirmed_missing_ppe >= 2 and (has_tool or ("Insaat" in env_type and worker_area_ratio >= 0.035)):
-        missing_names = []
-        if head_missing:
-            missing_names.append("Bas")
-        if vest_missing:
-            missing_names.append("Govde")
-        if face_missing:
-            missing_names.append("Yuz")
-        if hand_missing:
-            missing_names.append("Eldiven")
+        missing_names = [
+            label
+            for flag, label in ((head_missing, "Bas"), (vest_missing, "Govde"), (face_missing, "Yuz"), (hand_missing, "Eldiven"))
+            if flag
+        ]
         hazard_reasons.append(f"Coklu KKD Eksigi ({'+'.join(missing_names)})")
 
     is_hazard = len(hazard_reasons) > 0
     pos_summary = describe_worker_spatial_location(p_ref, w_img, h_img)
 
     if has_tool:
-        interaction_summary = f"Alet Aktif | Yuz Mes:{norm_face_dist:.2f} (Esik:0.34) | El Mes:{norm_hand_dist:.2f} (Esik:0.26)"
+        interaction_summary = (
+            f"Alet Aktif | Yuz Mes:{norm_face_dist:.2f} (Esik:{HAZARD_FACE_DIST_THRESH}) "
+            f"| El Mes:{norm_hand_dist:.2f} (Esik:{HAZARD_HAND_DIST_THRESH})"
+        )
     else:
         interaction_summary = "Aktif El Aleti Yok | Sadece Bolgesel KKD Kontrolu"
 
     if is_hazard:
         reason_summary = " + ".join(hazard_reasons)
+    elif has_tool and norm_face_dist < HAZARD_FACE_DIST_THRESH and has_eye_prot:
+        reason_summary = f"Alet Yuze Yakin ({norm_face_dist:.2f}) Ancak Yuz/Bas Korumasi Tam [Guvenli]"
     else:
-        if has_tool and norm_face_dist < 0.34 and has_eye_prot:
-            reason_summary = f"Alet Yuze Yakin ({norm_face_dist:.2f}) Ancak Yuz/Bas Korumasi Tam [Guvenli]"
-        else:
-            reason_summary = "Tum Aktif Calisma Bolgeleri ve Konumsal Mesafeler Guvenli"
+        reason_summary = "Tum Aktif Calisma Bolgeleri ve Konumsal Mesafeler Guvenli"
+
+    return {
+        "tool_boxes": tool_boxes,
+        "bare_hands": bare_hands,
+        "gloves_boxes": gloves_boxes,
+        "has_tool": has_tool,
+        "has_gloves": has_gloves,
+        "norm_face_dist": norm_face_dist,
+        "norm_hand_dist": norm_hand_dist,
+        "spark_ratio": spark_ratio,
+        "confirmed_missing_ppe": confirmed_missing_ppe,
+        "uncertain_count": uncertain_count,
+        "is_hazard": is_hazard,
+        "pos_summary": pos_summary,
+        "interaction_summary": interaction_summary,
+        "reason_summary": reason_summary,
+    }
+
+
+def _draw_dashboard_scene_overlays(
+    display_scene: np.ndarray,
+    scale: float,
+    p_ref: Tuple[int, int, int, int],
+    worker_banner: str,
+    roi_items: Tuple[Tuple[Tuple[int, int, int, int], str, int, str], ...],
+    h_rect: Tuple[int, int, int, int],
+    h_stat: int,
+    hazard_info: Dict
+) -> None:
+    def to_scaled(rect: Tuple[int, int, int, int]) -> Tuple[int, int, int, int]:
+        return (int(rect[0] * scale), int(rect[1] * scale), int(rect[2] * scale), int(rect[3] * scale))
+
+    occupied_labels: List[Tuple[int, int, int, int]] = []
+    sp_x1, sp_y1, sp_x2, sp_y2 = to_scaled(p_ref)
+    cv2.rectangle(display_scene, (sp_x1, sp_y1), (sp_x2, sp_y2), (190, 190, 190), 1, cv2.LINE_AA)
+    cv2.putText(display_scene, worker_banner, (max(4, sp_x1 + 4), max(18, sp_y1 + 16)),
+                cv2.FONT_HERSHEY_SIMPLEX, 0.44, (230, 230, 230), 1, cv2.LINE_AA)
+
+    for rect_orig, prefix_num, stat_val, short_txt in roi_items:
+        col = COL_GREEN if stat_val == 1 else (COL_RED if stat_val == 0 else COL_AMBER)
+        draw_detailed_roi_box(
+            display_scene, to_scaled(rect_orig), f"{prefix_num}: {short_txt}", col, occupied_labels
+        )
+
+    if hazard_info["has_tool"]:
+        t_box = hazard_info["tool_boxes"][0]
+        draw_detailed_roi_box(
+            display_scene, to_scaled(t_box), "[4] EKIPMAN / ALET (Tools)", COL_CYAN, occupied_labels, fill_alpha=0.14
+        )
+        tc_orig = box_center(t_box)
+        fc_orig = box_center(h_rect)
+        tc_s = (int(tc_orig[0] * scale), int(tc_orig[1] * scale))
+        fc_s = (int(fc_orig[0] * scale), int(fc_orig[1] * scale))
+
+        if h_stat != -1:
+            cv2.line(display_scene, tc_s, fc_s, (255, 80, 255), 2, cv2.LINE_AA)
+
+        if hazard_info["has_gloves"]:
+            g_box = min(hazard_info["gloves_boxes"], key=lambda b: euclidean_dist(tc_orig, box_center(b)))
+            draw_detailed_roi_box(
+                display_scene, to_scaled(g_box), "[5] EL: ELDIVENLI (Korumali)", COL_GREEN, occupied_labels, fill_alpha=0.14
+            )
+        elif hazard_info["bare_hands"]:
+            closest_hand = min(hazard_info["bare_hands"], key=lambda b: euclidean_dist(tc_orig, box_center(b)))
+            hc_orig = box_center(closest_hand)
+            hc_s = (int(hc_orig[0] * scale), int(hc_orig[1] * scale))
+            cv2.line(display_scene, tc_s, hc_s, (0, 165, 255), 2, cv2.LINE_AA)
+            norm_hand_dist = hazard_info["norm_hand_dist"]
+            hand_col = COL_RED if norm_hand_dist < HAZARD_HAND_DIST_THRESH else COL_AMBER
+            draw_detailed_roi_box(
+                display_scene, to_scaled(closest_hand),
+                f"[5] EL: ELDIVENSIZ (Mesafe:{norm_hand_dist:.2f})",
+                hand_col, occupied_labels, fill_alpha=0.18
+            )
+
+    draw_spatial_context_info_box(
+        display_scene,
+        hazard_info["pos_summary"],
+        hazard_info["interaction_summary"],
+        hazard_info["reason_summary"],
+        hazard_info["is_hazard"]
+    )
+
+
+def _draw_right_metrics_panel(canvas: np.ndarray, rx: int, panel_y1: int, hazard_info: Dict) -> None:
+    panel_y2 = 715
+    is_hazard = hazard_info["is_hazard"]
+    cv2.rectangle(canvas, (rx, panel_y1), (rx + 465, panel_y2), (38, 38, 38), -1)
+    border_col = COL_RED if is_hazard else COL_GREEN
+    cv2.rectangle(canvas, (rx, panel_y1), (rx + 465, panel_y2), border_col, 2)
+
+    cv2.putText(canvas, "EKIPMAN KULLANIMI VE KONUMSAL TEHLIKE ANALIZI", (rx + 12, panel_y1 + 22),
+                cv2.FONT_HERSHEY_SIMPLEX, 0.46, COL_WHITE, 1, cv2.LINE_AA)
+
+    metrics_lines = [
+        f"Calisan Kadraj Konumu              : {hazard_info['pos_summary'][:28]}",
+        f"Alet Kullanimi (Has_Tool)          : {'EVET (1.0)' if hazard_info['has_tool'] else 'HAYIR (0.0)'}",
+        f"Alet - Bas/Yuz Normalize Mesafe    : {hazard_info['norm_face_dist']:.3f} (Kritik Esik < {HAZARD_FACE_DIST_THRESH})",
+        f"Alet - Ciplak El Normalize Mesafe  : {hazard_info['norm_hand_dist']:.3f} (Kritik Esik < {HAZARD_HAND_DIST_THRESH})",
+        f"HSV Parlama / Kivilcim Orani (V>240): %{hazard_info['spark_ratio']*100:.2f}",
+        f"Kesin Eksik KKD / Belirsiz Bolge   : {hazard_info['confirmed_missing_ppe']}/4 Eksik | {hazard_info['uncertain_count']} Belirsiz",
+        f"Gerekce: {hazard_info['reason_summary'][:48]}"
+    ]
+
+    ty = panel_y1 + 45
+    for i, line in enumerate(metrics_lines):
+        line_col = COL_AMBER if (i == 6 and is_hazard) else (225, 225, 225)
+        cv2.putText(canvas, line, (rx + 12, ty), cv2.FONT_HERSHEY_SIMPLEX, 0.39, line_col, 1, cv2.LINE_AA)
+        ty += 20
+
+    verdict_text = "KARAR: POTANSIYEL TEHLIKELI DURUM (1)" if is_hazard else "KARAR: ORTAMA UYGUN GUVENLI DURUM (0)"
+    cv2.rectangle(canvas, (rx + 12, panel_y2 - 42), (rx + 453, panel_y2 - 10), border_col, -1)
+    cv2.putText(canvas, verdict_text, (rx + 18, panel_y2 - 20),
+                cv2.FONT_HERSHEY_SIMPLEX, 0.48, COL_WHITE, 2, cv2.LINE_AA)
+
+
+def build_dashboard_canvas(
+    img_bgr: np.ndarray,
+    boxes: List[Dict],
+    scene_title: str,
+    worker_idx: int = 0,
+    show_overlays: bool = True
+) -> Tuple[np.ndarray, int]:
+    canvas_w, canvas_h = 1380, 760
+    canvas = np.zeros((canvas_h, canvas_w, 3), dtype=np.uint8)
+    canvas[:] = (24, 24, 24)
+
+    h_img, w_img = img_bgr.shape[:2]
+    target_w, target_h = 840, 660
+    scale = min(target_w / float(w_img), target_h / float(h_img))
+    new_w, new_h = int(w_img * scale), int(h_img * scale)
+    display_scene = cv2.resize(img_bgr, (new_w, new_h), interpolation=cv2.INTER_AREA)
+
+    raw_persons = [tuple(b["coords"]) for b in boxes if b["class_name"] == "person"]
+    ranked_persons = rank_and_filter_persons(raw_persons, boxes, w_img, h_img)
+    num_workers = len(ranked_persons)
+    active_idx = worker_idx % num_workers
+    p_ref = ranked_persons[active_idx]
+
+    local_by_cls = assign_objects_to_target_person(active_idx, ranked_persons, boxes)
+    env_type = _infer_environment_type(local_by_cls)
+    h_rect, h_unc, m_rect, m_unc, v_rect, v_unc = _resolve_worker_rois(local_by_cls, p_ref, w_img, h_img)
+
+    h_crop, h_rect = _crop_safe_rect(img_bgr, h_rect, w_img, h_img)
+    v_crop, v_rect = _crop_safe_rect(img_bgr, v_rect, w_img, h_img)
+    m_crop, m_rect = _crop_safe_rect(img_bgr, m_rect, w_img, h_img)
+
+    strip_h, h_stat, _, h_tag = evaluate_region_with_uncertainty(
+        h_crop, "1. BAS KORUMASI (Baret/Baslik)", "helmet", h_unc
+    )
+    strip_v, v_stat, _, v_tag = evaluate_region_with_uncertainty(
+        v_crop, "2. GOVDE KORUMASI (Yelek/Onluk)", "vest", v_unc
+    )
+    strip_m, m_stat, _, m_tag = evaluate_region_with_uncertainty(
+        m_crop, "3. YUZ/GOZ KORUMASI (Maske/Gozluk)", "mask", m_unc
+    )
+
+    hazard_info = _assess_spatial_hazards(
+        img_bgr, p_ref, local_by_cls, h_rect, h_stat, v_stat, m_stat, env_type, w_img, h_img
+    )
 
     # EĞER KUTULAR GÖRÜNÜR MODDAYSA (show_overlays=True) SAHNE ÜZERİNE ÇİZ
     if show_overlays:
-        occupied_labels: List[Tuple[int, int, int, int]] = []
-        sp_x1, sp_y1, sp_x2, sp_y2 = to_scaled(p_ref)
-        cv2.rectangle(display_scene, (sp_x1, sp_y1), (sp_x2, sp_y2), (190, 190, 190), 1, cv2.LINE_AA)
-        worker_banner = f"CALISAN #{ (worker_idx % num_workers) + 1 }/{num_workers}"
-        cv2.putText(display_scene, worker_banner, (max(4, sp_x1 + 4), max(18, sp_y1 + 16)),
-                    cv2.FONT_HERSHEY_SIMPLEX, 0.44, (230, 230, 230), 1, cv2.LINE_AA)
-
-        for rect_orig, prefix_num, stat_val, short_txt in [
-            (h_rect, "[1] BAS", h_stat, h_tag),
-            (v_rect, "[2] GOVDE", v_stat, v_tag),
-            (m_rect, "[3] YUZ/GOZ", m_stat, m_tag)
-        ]:
-            col = COL_GREEN if stat_val == 1 else (COL_RED if stat_val == 0 else COL_AMBER)
-            draw_detailed_roi_box(
-                display_scene, to_scaled(rect_orig), f"{prefix_num}: {short_txt}", col, occupied_labels
-            )
-
-        if has_tool:
-            t_box = tool_boxes[0]
-            draw_detailed_roi_box(
-                display_scene, to_scaled(t_box), "[4] EKIPMAN / ALET (Tools)", COL_CYAN, occupied_labels, fill_alpha=0.14
-            )
-            tc_orig = box_center(t_box)
-            fc_orig = box_center(h_rect)
-            tc_s = (int(tc_orig[0] * scale), int(tc_orig[1] * scale))
-            fc_s = (int(fc_orig[0] * scale), int(fc_orig[1] * scale))
-
-            if h_stat != -1:
-                cv2.line(display_scene, tc_s, fc_s, (255, 80, 255), 2, cv2.LINE_AA)
-
-            if has_gloves:
-                g_box = min(gloves_boxes, key=lambda b: euclidean_dist(tc_orig, box_center(b)))
-                draw_detailed_roi_box(
-                    display_scene, to_scaled(g_box), "[5] EL: ELDIVENLI (Korumali)", COL_GREEN, occupied_labels, fill_alpha=0.14
-                )
-            elif bare_hands:
-                closest_hand = min(bare_hands, key=lambda b: euclidean_dist(tc_orig, box_center(b)))
-                hc_orig = box_center(closest_hand)
-                hc_s = (int(hc_orig[0] * scale), int(hc_orig[1] * scale))
-                cv2.line(display_scene, tc_s, hc_s, (0, 165, 255), 2, cv2.LINE_AA)
-                hand_col = COL_RED if norm_hand_dist < 0.26 else COL_AMBER
-                draw_detailed_roi_box(
-                    display_scene, to_scaled(closest_hand),
-                    f"[5] EL: ELDIVENSIZ (Mesafe:{norm_hand_dist:.2f})",
-                    hand_col, occupied_labels, fill_alpha=0.18
-                )
-
-        draw_spatial_context_info_box(display_scene, pos_summary, interaction_summary, reason_summary, is_hazard)
+        worker_banner = f"CALISAN #{active_idx + 1}/{num_workers}"
+        _draw_dashboard_scene_overlays(
+            display_scene,
+            scale,
+            p_ref,
+            worker_banner,
+            (
+                (h_rect, "[1] BAS", h_stat, h_tag),
+                (v_rect, "[2] GOVDE", v_stat, v_tag),
+                (m_rect, "[3] YUZ/GOZ", m_stat, m_tag),
+            ),
+            h_rect,
+            h_stat,
+            hazard_info
+        )
 
     y_off = 55 + (target_h - new_h) // 2
     x_off = 20 + (target_w - new_w) // 2
@@ -819,34 +960,7 @@ def build_dashboard_canvas(
         canvas[ry:ry + sh, rx:rx + sw] = s
         ry += sh + 10
 
-    panel_y1, panel_y2 = ry + 4, 715
-    cv2.rectangle(canvas, (rx, panel_y1), (rx + 465, panel_y2), (38, 38, 38), -1)
-    border_col = COL_RED if is_hazard else COL_GREEN
-    cv2.rectangle(canvas, (rx, panel_y1), (rx + 465, panel_y2), border_col, 2)
-
-    cv2.putText(canvas, "EKIPMAN KULLANIMI VE KONUMSAL TEHLIKE ANALIZI", (rx + 12, panel_y1 + 22),
-                cv2.FONT_HERSHEY_SIMPLEX, 0.46, COL_WHITE, 1, cv2.LINE_AA)
-
-    metrics_lines = [
-        f"Calisan Kadraj Konumu              : {pos_summary[:28]}",
-        f"Alet Kullanimi (Has_Tool)          : {'EVET (1.0)' if has_tool else 'HAYIR (0.0)'}",
-        f"Alet - Bas/Yuz Normalize Mesafe    : {norm_face_dist:.3f} (Kritik Esik < 0.34)",
-        f"Alet - Ciplak El Normalize Mesafe  : {norm_hand_dist:.3f} (Kritik Esik < 0.26)",
-        f"HSV Parlama / Kivilcim Orani (V>240): %{spark_ratio*100:.2f}",
-        f"Kesin Eksik KKD / Belirsiz Bolge   : {confirmed_missing_ppe}/4 Eksik | {uncertain_count} Belirsiz",
-        f"Gerekce: {reason_summary[:48]}"
-    ]
-
-    ty = panel_y1 + 45
-    for i, line in enumerate(metrics_lines):
-        line_col = COL_AMBER if (i == 6 and is_hazard) else (225, 225, 225)
-        cv2.putText(canvas, line, (rx + 12, ty), cv2.FONT_HERSHEY_SIMPLEX, 0.39, line_col, 1, cv2.LINE_AA)
-        ty += 20
-
-    verdict_text = "KARAR: POTANSIYEL TEHLIKELI DURUM (1)" if is_hazard else "KARAR: ORTAMA UYGUN GUVENLI DURUM (0)"
-    cv2.rectangle(canvas, (rx + 12, panel_y2 - 42), (rx + 453, panel_y2 - 10), border_col, -1)
-    cv2.putText(canvas, verdict_text, (rx + 18, panel_y2 - 20),
-                cv2.FONT_HERSHEY_SIMPLEX, 0.48, COL_WHITE, 2, cv2.LINE_AA)
+    _draw_right_metrics_panel(canvas, rx, ry + 4, hazard_info)
 
     cv2.putText(
         canvas,
@@ -921,8 +1035,8 @@ def run_interactive_demo(
         if img_bgr is None:
             break
 
-        # Eğer kutular boşsa (harici veya raw klasöründen seçildiyse) anında çöz
-        if not current.get("boxes"):
+        # Eğer kutular henüz çözülmediyse (None) anında çöz
+        if current.get("boxes") is None:
             resolved_boxes, clean_stem = resolve_scene_annotations(img_path, img_bgr)
             current["boxes"] = resolved_boxes
             current["stem"] = clean_stem
@@ -958,8 +1072,9 @@ def run_interactive_demo(
         elif key in (ord("x"), ord("X")):
             removed = scenes.pop(idx)
             full_pool = [s for s in full_pool if s["stem"] != removed["stem"]]
-            rem_path = DEMO_DIR / removed["image_file"]
-            if rem_path.exists():
+            raw_rem = Path(removed["image_file"])
+            rem_path = raw_rem if raw_rem.is_absolute() else (DEMO_DIR / raw_rem)
+            if rem_path.exists() and rem_path.resolve().is_relative_to(DEMO_DIR.resolve()):
                 rem_path.unlink()
             with open(SCENES_META_PATH, "w", encoding="utf-8") as f:
                 json.dump(full_pool, f, indent=2)

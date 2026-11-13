@@ -56,16 +56,10 @@ def run_training_pipeline():
 
         # 3. Veri Çoğaltma (Augmentation) Sonrası Eğitim ve Kıyaslama
         print(f"\n--- {task.upper()} Veri Çoğaltma SONRASI Model Kıyaslaması ---")
-        aug_res = augment_training_patches(X_train, y_train)
-        if isinstance(aug_res, tuple) and len(aug_res) == 3:
-            X_train_aug, y_train_aug, groups = aug_res
-            try:
-                df_aug = train_and_evaluate_models(X_train_aug, y_train_aug, X_test, y_test, task_name=task, groups=groups)
-            except TypeError:
-                df_aug = train_and_evaluate_models(X_train_aug, y_train_aug, X_test, y_test, task_name=task)
-        else:
-            X_train_aug, y_train_aug = aug_res
-            df_aug = train_and_evaluate_models(X_train_aug, y_train_aug, X_test, y_test, task_name=task)
+        X_train_aug, y_train_aug, groups = augment_training_patches(X_train, y_train)
+        df_aug = train_and_evaluate_models(
+            X_train_aug, y_train_aug, X_test, y_test, task_name=task, groups=groups
+        )
         all_metrics.append(df_aug)
 
         # 4. Haar Cascade Karşılaştırması
@@ -99,36 +93,26 @@ def run_single_image_inference(image_path: str):
     rois = haar.extract_candidate_rois_from_raw_image(img)
     output = img.copy()
 
+    roi_specs = (
+        ("head_helmet_box", "helmet", "Baret", (0, 0, 255), False),
+        ("face_box", "mask", "Maske", (0, 165, 255), True),
+        ("torso_vest_box", "vest", "Yelek", (0, 0, 255), True),
+    )
+
     for roi in rois:
-        hx1, hy1, hx2, hy2 = roi["head_helmet_box"]
-        fx1, fy1, fx2, fy2 = roi["face_box"]
-        vx1, vy1, vx2, vy2 = roi["torso_vest_box"]
+        for roi_key, task_name, title, neg_color, label_below in roi_specs:
+            x1, y1, x2, y2 = roi[roi_key]
+            crop = img[y1:y2, x1:x2]
+            if crop.size == 0:
+                continue
+            pred, prob = predict_single_patch(crop, task_name=task_name)
+            color = (0, 255, 0) if pred == 1 else neg_color
+            label = f"{title}: {'VAR' if pred == 1 else 'YOK'} ({prob:.2f})"
+            text_y = min(img.shape[0] - 10, y2 + 20) if label_below else max(20, y1 - 8)
+            cv2.rectangle(output, (x1, y1), (x2, y2), color, 2)
+            cv2.putText(output, label, (x1, text_y), cv2.FONT_HERSHEY_SIMPLEX, 0.55, color, 2)
 
-        head_crop = img[hy1:hy2, hx1:hx2]
-        face_crop = img[fy1:fy2, fx1:fx2]
-        vest_crop = img[vy1:vy2, vx1:vx2]
-
-        if head_crop.size > 0:
-            h_pred, h_prob = predict_single_patch(head_crop, task_name="helmet")
-            h_color = (0, 255, 0) if h_pred == 1 else (0, 0, 255)
-            h_label = f"Baret: {'VAR' if h_pred == 1 else 'YOK'} ({h_prob:.2f})"
-            cv2.rectangle(output, (hx1, hy1), (hx2, hy2), h_color, 2)
-            cv2.putText(output, h_label, (hx1, max(20, hy1 - 8)), cv2.FONT_HERSHEY_SIMPLEX, 0.55, h_color, 2)
-
-        if face_crop.size > 0:
-            m_pred, m_prob = predict_single_patch(face_crop, task_name="mask")
-            m_color = (0, 255, 0) if m_pred == 1 else (0, 165, 255)
-            m_label = f"Maske: {'VAR' if m_pred == 1 else 'YOK'} ({m_prob:.2f})"
-            cv2.rectangle(output, (fx1, fy1), (fx2, fy2), m_color, 2)
-            cv2.putText(output, m_label, (fx1, min(img.shape[0] - 10, fy2 + 20)), cv2.FONT_HERSHEY_SIMPLEX, 0.55, m_color, 2)
-
-        if vest_crop.size > 0:
-            v_pred, v_prob = predict_single_patch(vest_crop, task_name="vest")
-            v_color = (0, 255, 0) if v_pred == 1 else (0, 0, 255)
-            v_label = f"Yelek: {'VAR' if v_pred == 1 else 'YOK'} ({v_prob:.2f})"
-            cv2.rectangle(output, (vx1, vy1), (vx2, vy2), v_color, 2)
-            cv2.putText(output, v_label, (vx1, min(img.shape[0] - 10, vy2 + 20)), cv2.FONT_HERSHEY_SIMPLEX, 0.55, v_color, 2)
-
+    RESULTS_DIR.mkdir(parents=True, exist_ok=True)
     out_path = RESULTS_DIR / f"analyzed_{Path(image_path).name}"
     cv2.imwrite(str(out_path), output)
     print(f"Analiz tamamlandı. Sonuç görseli kaydedildi: {out_path}")

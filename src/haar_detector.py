@@ -5,8 +5,21 @@ import numpy as np
 from sklearn.model_selection import StratifiedKFold
 from sklearn.metrics import accuracy_score, roc_auc_score
 
-from configs.params import PPE_HSV_RANGES
+from configs.params import RANDOM_SEED
 from src.data_loader import compute_iou
+from src.hsv_contour import create_hsv_range_mask
+
+
+_KERNEL_HELMET_5X5 = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (5, 5))
+_KERNEL_SPARK_15X15 = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (15, 15))
+_KERNEL_VEST_7X7 = cv2.getStructuringElement(cv2.MORPH_RECT, (7, 7))
+_SKIN_YCRCB_BOUNDS = (np.array([35, 132, 75]), np.array([250, 178, 130]))
+_FACE_PPE_WHITE_BOUNDS = (np.array([0, 0, 185]), np.array([179, 45, 255]))
+_FACE_PPE_BLUE_BOUNDS = (np.array([90, 60, 70]), np.array([135, 255, 255]))
+_SPARK_CORE_BOUNDS = (np.array([0, 0, 242]), np.array([179, 55, 255]))
+_SPARK_GLOW_BOUNDS = (np.array([6, 130, 200]), np.array([28, 255, 255]))
+_HELMET_HSV_KEYS = ("yellow_green", "blue", "red_low", "red_high", "white")
+_VEST_HSV_KEYS = ("orange", "yellow_green")
 
 
 class HaarCascadeAnalyzer:
@@ -29,9 +42,8 @@ class HaarCascadeAnalyzer:
         ycrcb = cv2.cvtColor(resized, cv2.COLOR_BGR2YCrCb)
         hsv = cv2.cvtColor(resized, cv2.COLOR_BGR2HSV)
 
-        skin_mask = cv2.inRange(ycrcb, np.array([35, 132, 75]), np.array([250, 178, 130]))
-        ppe_mask = cv2.inRange(hsv, np.array([0, 0, 185]), np.array([179, 45, 255])) | \
-                   cv2.inRange(hsv, np.array([90, 60, 70]), np.array([135, 255, 255]))
+        skin_mask = cv2.inRange(ycrcb, *_SKIN_YCRCB_BOUNDS)
+        ppe_mask = cv2.inRange(hsv, *_FACE_PPE_WHITE_BOUNDS) | cv2.inRange(hsv, *_FACE_PPE_BLUE_BOUNDS)
 
         skin_ratio = float(np.count_nonzero(skin_mask)) / float(48 * 48)
         ppe_ratio = float(np.count_nonzero(ppe_mask)) / float(48 * 48)
@@ -50,21 +62,20 @@ class HaarCascadeAnalyzer:
         gray = cv2.equalizeHist(gray)
 
         raw_rects = []
-        for cascade in (self.face_cascade, self.profile_cascade):
+        flipped = cv2.flip(gray, 1)
+        for cascade, scan_gray, is_flipped in (
+            (self.face_cascade, gray, False),
+            (self.profile_cascade, gray, False),
+            (self.profile_cascade, flipped, True),
+        ):
             found = cascade.detectMultiScale(
-                gray, scaleFactor=scale_factor, minNeighbors=min_neighbors,
+                scan_gray, scaleFactor=scale_factor, minNeighbors=min_neighbors,
                 minSize=(min_dim, min_dim), maxSize=(max_dim, max_dim)
             )
             for (x, y, w, h) in found:
-                raw_rects.append((int(x), int(y), int(x + w), int(y + h)))
-
-        flipped = cv2.flip(gray, 1)
-        f_rects = self.profile_cascade.detectMultiScale(
-            flipped, scaleFactor=scale_factor, minNeighbors=min_neighbors,
-            minSize=(min_dim, min_dim), maxSize=(max_dim, max_dim)
-        )
-        for (x, y, w, h) in f_rects:
-            raw_rects.append((int(w_img - x - w), int(y), int(w_img - x), int(y + h)))
+                x1 = int(w_img - x - w) if is_flipped else int(x)
+                x2 = int(w_img - x) if is_flipped else int(x + w)
+                raw_rects.append((x1, int(y), x2, int(y + h)))
 
         valid_faces = []
         for (x1, y1, x2, y2) in raw_rects:
@@ -101,13 +112,7 @@ class HaarCascadeAnalyzer:
 
         roi_hsv = hsv_img[sy1:sy2, sx1:sx2]
         # Baret renk maskesi (Sarı/Yeşil, Beyaz, Mavi, Kırmızı)
-        h_mask = (
-            cv2.inRange(roi_hsv, PPE_HSV_RANGES["yellow_green"][0], PPE_HSV_RANGES["yellow_green"][1])
-            | cv2.inRange(roi_hsv, PPE_HSV_RANGES["blue"][0], PPE_HSV_RANGES["blue"][1])
-            | cv2.inRange(roi_hsv, PPE_HSV_RANGES["red_low"][0], PPE_HSV_RANGES["red_low"][1])
-            | cv2.inRange(roi_hsv, PPE_HSV_RANGES["red_high"][0], PPE_HSV_RANGES["red_high"][1])
-            | cv2.inRange(roi_hsv, PPE_HSV_RANGES["white"][0], PPE_HSV_RANGES["white"][1])
-        )
+        h_mask = create_hsv_range_mask(roi_hsv, keys=_HELMET_HSV_KEYS)
 
         # Yeleğin kendisiyle çakışan alt kısmı maskeden çıkar
         vest_local_y1 = max(0, vy1 - sy1)
@@ -115,9 +120,8 @@ class HaarCascadeAnalyzer:
         vest_local_x2 = min(sx2 - sx1, vx2 - sx1)
         h_mask[vest_local_y1:, vest_local_x1:vest_local_x2] = 0
 
-        kernel = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (5, 5))
-        h_mask = cv2.morphologyEx(h_mask, cv2.MORPH_CLOSE, kernel, iterations=2)
-        h_mask = cv2.morphologyEx(h_mask, cv2.MORPH_OPEN, kernel, iterations=1)
+        h_mask = cv2.morphologyEx(h_mask, cv2.MORPH_CLOSE, _KERNEL_HELMET_5X5, iterations=2)
+        h_mask = cv2.morphologyEx(h_mask, cv2.MORPH_OPEN, _KERNEL_HELMET_5X5, iterations=1)
 
         contours, _ = cv2.findContours(h_mask, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
         best_box = None
@@ -166,13 +170,12 @@ class HaarCascadeAnalyzer:
 
         roi = hsv_img[ty1:ty2, tx1:tx2]
         # 1. Aşırı parlak beyaz/sarı kıvılcım çekirdeği
-        core = cv2.inRange(roi, np.array([0, 0, 242]), np.array([179, 55, 255]))
+        core = cv2.inRange(roi, *_SPARK_CORE_BOUNDS)
         # 2. Çevresindeki parlak turuncu/altın ateş/kıvılcım halesi
-        glow = cv2.inRange(roi, np.array([6, 130, 200]), np.array([28, 255, 255]))
+        glow = cv2.inRange(roi, *_SPARK_GLOW_BOUNDS)
 
         # Çekirdeği genişletip kor halesi ile kesiştir (Böylece düz beyaz duvarlar elenir, sadece gerçek ateş/kıvılcım kalır)
-        k_dilate = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (15, 15))
-        spark_zone = cv2.dilate(core, k_dilate) & cv2.dilate(glow, k_dilate)
+        spark_zone = cv2.dilate(core, _KERNEL_SPARK_15X15) & cv2.dilate(glow, _KERNEL_SPARK_15X15)
 
         spark_pixels = int(np.count_nonzero(spark_zone))
         if spark_pixels < int((tx2 - tx1) * (ty2 - ty1) * 0.012):
@@ -206,12 +209,10 @@ class HaarCascadeAnalyzer:
         hsv = cv2.cvtColor(blurred, cv2.COLOR_BGR2HSV)
 
         # ADIM 1: HSV Yelek (Turuncu / Sarı-Yeşil) Konturlarından İşçi Tespiti
-        vest_mask = cv2.inRange(hsv, PPE_HSV_RANGES["orange"][0], PPE_HSV_RANGES["orange"][1]) | \
-                    cv2.inRange(hsv, PPE_HSV_RANGES["yellow_green"][0], PPE_HSV_RANGES["yellow_green"][1])
+        vest_mask = create_hsv_range_mask(hsv, keys=_VEST_HSV_KEYS)
 
-        kernel = cv2.getStructuringElement(cv2.MORPH_RECT, (7, 7))
-        vest_mask = cv2.morphologyEx(vest_mask, cv2.MORPH_CLOSE, kernel, iterations=2)
-        vest_mask = cv2.morphologyEx(vest_mask, cv2.MORPH_OPEN, kernel, iterations=1)
+        vest_mask = cv2.morphologyEx(vest_mask, cv2.MORPH_CLOSE, _KERNEL_VEST_7X7, iterations=2)
+        vest_mask = cv2.morphologyEx(vest_mask, cv2.MORPH_OPEN, _KERNEL_VEST_7X7, iterations=1)
 
         contours, _ = cv2.findContours(vest_mask, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
         contours = sorted(contours, key=cv2.contourArea, reverse=True)
@@ -278,7 +279,6 @@ class HaarCascadeAnalyzer:
             hy2 = min(h_img, int(fy2 + 0.05 * fh))
 
             vx1 = max(0, int(fx1 - 0.90 * fw))
-            vy1 = min(h_img - 20, int(fy2 + 0.10 * fh))
             vx2 = min(w_img, int(fx2 + 0.90 * fw))
             vy2 = min(h_img, int(fy2 + 2.70 * fh))
 
@@ -359,7 +359,7 @@ class HaarCascadeAnalyzer:
         elapsed = max(1e-6, time.perf_counter() - start_time)
         fps = len(patches) / elapsed
 
-        cv = StratifiedKFold(n_splits=5, shuffle=True, random_state=42)
+        cv = StratifiedKFold(n_splits=5, shuffle=True, random_state=RANDOM_SEED)
         candidate_thresholds = np.linspace(0.20, 0.80, 61)
         fold_accs = []
 
