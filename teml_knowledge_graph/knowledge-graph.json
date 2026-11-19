@@ -1,0 +1,756 @@
+{
+  "metadata": {
+    "title": "TEML - Klasik Makine Öğrenmesi & Bilgisayarlı Görü ile Şantiye KKD ve Tehlike Tespit Sistemi",
+    "project": "TEML (Geleneksel Makine Öğrenmesi ve Görü İşleme)",
+    "description": "SH17 veri seti üzerinde tek geçişli HOG+HSV öznitelik çıkarımı, sızıntısız StratifiedGroupKFold, %90+ doğruluklu SVM/RF/kNN modelleri, Haar Cascade taban çizgisi, uzamsal kıvılcım/tehlike analizi ve modüler canlı demo arayüzünü haritalandıran güncel bilgi grafiği.",
+    "version": "2.2.0",
+    "generated_date": "2026-11-19",
+    "layers": [
+      {
+        "id": "config",
+        "name": "Konfigürasyon & Altyapı",
+        "color": "#f59e0b",
+        "description": "Merkezi dosya yolları, KKD sınıf grupları, risk/belirsizlik eşikleri, HSV renk aralıkları ve model hiperparametreleri"
+      },
+      {
+        "id": "data_feature",
+        "name": "Veri & Öznitelik Mühendisliği",
+        "color": "#3b82f6",
+        "description": "SH17 veri yükleyici, XML/TXT ayrıştırma, tek geçişli HSV/kontur paketleme ve HOG yönelim görselleştirmesi"
+      },
+      {
+        "id": "ml_hazard",
+        "name": "ML & Tehlike Analizi",
+        "color": "#10b981",
+        "description": "StratifiedGroupKFold ile SVM/RF/kNN eğitimi, önbellekli çıkarım, Haar Cascade tarayıcısı, kıvılcım ve uzamsal tehlike analizi"
+      },
+      {
+        "id": "presentation",
+        "name": "Sunum, Test & Görselleştirme",
+        "color": "#8b5cf6",
+        "description": "Rapor grafikleri, modüler OpenCV canlı demo vitrini, uçtan uca pipeline ve birim test doğrulama paketi"
+      }
+    ]
+  },
+  "guided_tour": [
+    {
+      "step": 1,
+      "title": "1. Merkezi Konfigürasyon & Sözleşme",
+      "summary": "Tüm dosya yolları, 17 sınıflı SH17 haritası, TASK_PPE_SPEC, KKD sınıf grupları, risk eşikleri (0.26 / 0.34 / 0.015) ve belirsizlik sınırları configs/params.py içinde tek doğruluk kaynağı olarak tutulur.",
+      "focus_nodes": [
+        "file:configs/params.py",
+        "doc:README.md"
+      ]
+    },
+    {
+      "step": 2,
+      "title": "2. Veri Yükleme ve Etiket Eşleme",
+      "summary": "SH17DataLoader (find_image_path, parse_annotations) XML VOC ve YOLO TXT etiketlerini okur; compute_iou ve box_overlap_ratio ile baret, yelek ve maske eğitim yamalarını hazırlar.",
+      "focus_nodes": [
+        "file:src/data_loader.py",
+        "class:SH17DataLoader",
+        "class:BoxAnnotation",
+        "func:compute_iou",
+        "func:box_overlap_ratio"
+      ]
+    },
+    {
+      "step": 3,
+      "title": "3. Tek Geçişli HSV/Kontur ve HOG Çıkarımı",
+      "summary": "extract_hsv_patch_artifacts tek geçişte GaussianBlur, HSV dönüşümü, morfolojik maske, kontur ve 9 boyutlu öznitelik vektörünü üretir; HOGFeatureExtractor ve render_hog_orientation_canvas bu çıktıyı yeniden işleme yapmadan kullanır.",
+      "focus_nodes": [
+        "file:src/hsv_contour.py",
+        "func:create_hsv_range_mask",
+        "func:create_combined_ppe_mask",
+        "func:extract_hsv_patch_artifacts",
+        "func:extract_hsv_contour_features",
+        "func:render_hog_orientation_canvas",
+        "class:HOGFeatureExtractor"
+      ]
+    },
+    {
+      "step": 4,
+      "title": "4. Sızıntısız Model Eğitimi, Önbellekli Çıkarım ve Haar",
+      "summary": "augment_training_patches grup kimlikleri üretir; train_and_evaluate_models StratifiedGroupKFold ve Pipeline(StandardScaler) ile SVM/RF/kNN eğitir. HaarCascadeAnalyzer ise create_hsv_range_mask ile harici sahnelerde çoklu işçi/kıvılcım tarar.",
+      "focus_nodes": [
+        "file:src/hog_models.py",
+        "func:augment_training_patches",
+        "func:train_and_evaluate_models",
+        "func:predict_single_patch",
+        "file:src/haar_detector.py",
+        "class:HaarCascadeAnalyzer"
+      ]
+    },
+    {
+      "step": 5,
+      "title": "5. Uzamsal Tehlike ve Gerçek Kıvılcım Doğrulaması",
+      "summary": "compute_true_spark_ratio parlak gün ışığı duvarlarını eleyip sıcak çekirdek + kor halesini doğrular; extract_scene_hazard_features ise el/yüz mesafesi ve eksik KKD sayısına göre tehlike etiketi üretir.",
+      "focus_nodes": [
+        "file:src/hazard_analyzer.py",
+        "func:compute_true_spark_ratio",
+        "func:extract_scene_hazard_features",
+        "func:build_sh17_hazard_dataset"
+      ]
+    },
+    {
+      "step": 6,
+      "title": "6. Görselleştirme ve Modüler Canlı Demo",
+      "summary": "visualizer.py 6 sunum panosunu tek geçişli HSV çıkarımıyla üretir; demo_showcase.py ise önbellekli sahne çözümleme ve ayrıştırılmış dashboard yardımcılarıyla (1380x760) etkileşimli jüri arayüzü sunar.",
+      "focus_nodes": [
+        "file:main_pipeline.py",
+        "func:run_training_pipeline",
+        "file:src/visualizer.py",
+        "func:run_full_visualization_suite",
+        "file:demo_showcase.py",
+        "func:build_dashboard_canvas",
+        "func:run_interactive_demo"
+      ]
+    },
+    {
+      "step": 7,
+      "title": "7. Birim Testler ve Regresyon Güvencesi",
+      "summary": "TestTEMLPipeline; IoU/örtüşme matematiğini, HSV/HOG görselleştirmesini, <12ms önbellekli model çıkarımını, kıvılcım filtresini ve tüm görevlerde >=%90 doğruluk/F1 metriklerini doğrular.",
+      "focus_nodes": [
+        "file:tests/test_teml_pipeline.py",
+        "class:TestTEMLPipeline"
+      ]
+    }
+  ],
+  "nodes": [
+    {
+      "id": "doc:README.md",
+      "label": "README.md",
+      "type": "Document",
+      "layer": "presentation",
+      "path": "README.md",
+      "lines": "1-114",
+      "complexity": "Düşük",
+      "summary": "İki dilli (EN/TR) proje mimarisi, kurulum adımları, %90+ doğruluk metrik özeti, demo kısayolları ve pipeline çalıştırma komutları.",
+      "tags": ["dokümantasyon", "markdown", "en-tr", "mimari"]
+    },
+    {
+      "id": "file:configs/params.py",
+      "label": "configs/params.py",
+      "type": "File",
+      "layer": "config",
+      "path": "configs/params.py",
+      "lines": "1-113",
+      "complexity": "Düşük",
+      "summary": "Dizin yolları, SH17 sınıf haritası, TASK_PPE_SPEC, KKD sınıf grupları, HSV aralıkları, HOG/SVM ızgarası, tehlike ve belirsizlik eşikleri için tek doğruluk kaynağı.",
+      "tags": ["konfigürasyon", "parametreler", "eşikler", "ssot"]
+    },
+    {
+      "id": "file:src/data_loader.py",
+      "label": "src/data_loader.py",
+      "type": "File",
+      "layer": "data_feature",
+      "path": "src/data_loader.py",
+      "lines": "1-301",
+      "complexity": "Orta",
+      "summary": "SH17 XML VOC ve YOLO TXT etiketlerini ayrıştıran, TASK_PPE_SPEC üzerinden pozitif/negatif KKD kırpımları üreten modül.",
+      "tags": ["veri-yükleme", "xml", "yolo", "patch"]
+    },
+    {
+      "id": "class:BoxAnnotation",
+      "label": "BoxAnnotation",
+      "type": "Class",
+      "layer": "data_feature",
+      "path": "src/data_loader.py",
+      "lines": "23-45",
+      "complexity": "Düşük",
+      "summary": "Sınıf ID, sınıf adı ve piksel koordinatlarını (width, height, area, coords) kapsülleyen dataclass.",
+      "tags": ["dataclass", "bounding-box", "veri-modeli"]
+    },
+    {
+      "id": "func:compute_iou",
+      "label": "compute_iou()",
+      "type": "Function",
+      "layer": "data_feature",
+      "path": "src/data_loader.py",
+      "lines": "48-63",
+      "complexity": "Düşük",
+      "summary": "İki dikdörtgen kutu arasındaki Intersection over Union (IoU) oranını hesaplar.",
+      "tags": ["geometri", "iou", "eşleştirme"]
+    },
+    {
+      "id": "func:box_overlap_ratio",
+      "label": "box_overlap_ratio()",
+      "type": "Function",
+      "layer": "data_feature",
+      "path": "src/data_loader.py",
+      "lines": "66-74",
+      "complexity": "Düşük",
+      "summary": "İç kutunun dış kutu içinde kapladığı kesişim oranını (inner area bazlı) hesaplar.",
+      "tags": ["geometri", "kapsama", "eşleştirme"]
+    },
+    {
+      "id": "class:SH17DataLoader",
+      "label": "SH17DataLoader",
+      "type": "Class",
+      "layer": "data_feature",
+      "path": "src/data_loader.py",
+      "lines": "77-300",
+      "complexity": "Yüksek",
+      "summary": "find_image_path, parse_annotations, load_split_stems ve extract_binary_task_patches metotlarıyla SH17 veri setini okur ve dengeli 64x64 yamalar üretir.",
+      "tags": ["data-loader", "sh17", "public-api"]
+    },
+    {
+      "id": "file:src/hsv_contour.py",
+      "label": "src/hsv_contour.py",
+      "type": "File",
+      "layer": "data_feature",
+      "path": "src/hsv_contour.py",
+      "lines": "1-138",
+      "complexity": "Orta",
+      "summary": "Önbellekli morfoloji çekirdekleri, tek geçişli HSV+kontur paketleyicisi ve HOG gradyan yönelim çizicisi.",
+      "tags": ["hsv", "kontur", "morfoloji", "hog-görselleştirme"]
+    },
+    {
+      "id": "func:create_hsv_range_mask",
+      "label": "create_hsv_range_mask()",
+      "type": "Function",
+      "layer": "data_feature",
+      "path": "src/hsv_contour.py",
+      "lines": "24-31",
+      "complexity": "Düşük",
+      "summary": "Seçili KKD HSV renk aralıklarını bitwise_or ile birleştirerek ham ikili maske üretir (Haar tarayıcısı tarafından da paylaşılır).",
+      "tags": ["hsv", "maske", "paylaşımlı"]
+    },
+    {
+      "id": "func:create_combined_ppe_mask",
+      "label": "create_combined_ppe_mask()",
+      "type": "Function",
+      "layer": "data_feature",
+      "path": "src/hsv_contour.py",
+      "lines": "34-40",
+      "complexity": "Düşük",
+      "summary": "create_hsv_range_mask çıktısına önbellekli 3x3 elips çekirdekle Open+Close morfolojik temizliği uygular.",
+      "tags": ["hsv", "maske", "morfoloji"]
+    },
+    {
+      "id": "func:extract_hsv_patch_artifacts",
+      "label": "extract_hsv_patch_artifacts()",
+      "type": "Function",
+      "layer": "data_feature",
+      "path": "src/hsv_contour.py",
+      "lines": "43-86",
+      "complexity": "Orta",
+      "summary": "64x64 görüntüden tek geçişte (hsv, mask, en büyük kontur, 9B öznitelik vektörü) üreterek tekrarlı bulanıklaştırma ve renk dönüşümünü ortadan kaldırır.",
+      "tags": ["tek-geçiş", "optimizasyon", "kontur", "öznitelik"]
+    },
+    {
+      "id": "func:extract_hsv_contour_features",
+      "label": "extract_hsv_contour_features()",
+      "type": "Function",
+      "layer": "data_feature",
+      "path": "src/hsv_contour.py",
+      "lines": "89-94",
+      "complexity": "Düşük",
+      "summary": "extract_hsv_patch_artifacts üzerinden 9 boyutlu HSV ve kontur geometrik öznitelik vektörünü döndürür.",
+      "tags": ["öznitelik", "vektör", "geometri"]
+    },
+    {
+      "id": "func:build_hsv_contour_dataframe",
+      "label": "build_hsv_contour_dataframe()",
+      "type": "Function",
+      "layer": "data_feature",
+      "path": "src/hsv_contour.py",
+      "lines": "97-105",
+      "complexity": "Düşük",
+      "summary": "İstatistik ve korelasyon analizleri için tüm eğitim yamalarından DataFrame oluşturur.",
+      "tags": ["dataframe", "korelasyon", "istatistik"]
+    },
+    {
+      "id": "func:render_hog_orientation_canvas",
+      "label": "render_hog_orientation_canvas()",
+      "type": "Function",
+      "layer": "data_feature",
+      "path": "src/hsv_contour.py",
+      "lines": "108-138",
+      "complexity": "Orta",
+      "summary": "Sobel gradyanlarından 8x8 HOG hücrelerinin baskın yönelim vektörlerini görsel tuvale çizer.",
+      "tags": ["hog", "sobel", "görselleştirme"]
+    },
+    {
+      "id": "file:src/hog_models.py",
+      "label": "src/hog_models.py",
+      "type": "File",
+      "layer": "ml_hazard",
+      "path": "src/hog_models.py",
+      "lines": "1-244",
+      "complexity": "Orta",
+      "summary": "HOG+HSV 1807-B öznitelik çıkarımı, grup tabanlı veri çoğaltma, sızıntısız StratifiedGroupKFold eğitimi ve önbellekli çıkarım.",
+      "tags": ["svm", "random-forest", "knn", "pipeline"]
+    },
+    {
+      "id": "class:HOGFeatureExtractor",
+      "label": "HOGFeatureExtractor",
+      "type": "Class",
+      "layer": "ml_hazard",
+      "path": "src/hog_models.py",
+      "lines": "29-56",
+      "complexity": "Orta",
+      "summary": "CLAHE + HOG (1764B) + extract_hsv_patch_artifacts (9B) + HSV histogramlarını (34B) tek geçişte birleştirir.",
+      "tags": ["hog", "clahe", "hsv-histogram"]
+    },
+    {
+      "id": "func:augment_training_patches",
+      "label": "augment_training_patches()",
+      "type": "Function",
+      "layer": "ml_hazard",
+      "path": "src/hog_models.py",
+      "lines": "76-104",
+      "complexity": "Düşük",
+      "summary": "Eğitim yamalarına Flip + ±12° döndürme uygular ve CV veri sızıntısını önlemek için grup kimlikleri (groups) döndürür.",
+      "tags": ["augmentation", "data-leakage", "groups"]
+    },
+    {
+      "id": "func:train_and_evaluate_models",
+      "label": "train_and_evaluate_models()",
+      "type": "Function",
+      "layer": "ml_hazard",
+      "path": "src/hog_models.py",
+      "lines": "107-225",
+      "complexity": "Yüksek",
+      "summary": "GridSearchCV + Pipeline(StandardScaler) ve StratifiedGroupKFold ile SVM, RF, kNN modellerini eğitir, FPS ölçer ve .joblib paketini kaydeder.",
+      "tags": ["gridsearch", "group-cv", "joblib", "eğitim"]
+    },
+    {
+      "id": "func:predict_single_patch",
+      "label": "predict_single_patch()",
+      "type": "Function",
+      "layer": "ml_hazard",
+      "path": "src/hog_models.py",
+      "lines": "228-243",
+      "complexity": "Düşük",
+      "summary": "Paylaşımlı _get_extractor() ve _BUNDLE_CACHE kullanarak 64x64 yama üzerinde milisaniye altı-üstü (<12ms) önbellekli tahmin yapar.",
+      "tags": ["çıkarım", "önbellek", "hız"]
+    },
+    {
+      "id": "file:src/haar_detector.py",
+      "label": "src/haar_detector.py",
+      "type": "File",
+      "layer": "ml_hazard",
+      "path": "src/haar_detector.py",
+      "lines": "1-412",
+      "complexity": "Yüksek",
+      "summary": "Haar Cascade + HOG insan + HSV renk/kıvılcım sezgileriyle harici görsellerde işçi/KKD taraması ve maske taban çizgisi CV ölçümü.",
+      "tags": ["haar", "hog-people", "kıvılcım", "baseline"]
+    },
+    {
+      "id": "class:HaarCascadeAnalyzer",
+      "label": "HaarCascadeAnalyzer",
+      "type": "Class",
+      "layer": "ml_hazard",
+      "path": "src/haar_detector.py",
+      "lines": "25-411",
+      "complexity": "Yüksek",
+      "summary": "detect_faces, detect_all_workers_in_wild_image, extract_candidate_rois_from_raw_image ve evaluate_haar_on_patches metotlarını barındırır.",
+      "tags": ["opencv", "yüz-tespiti", "wild-inference"]
+    },
+    {
+      "id": "file:src/hazard_analyzer.py",
+      "label": "src/hazard_analyzer.py",
+      "type": "File",
+      "layer": "ml_hazard",
+      "path": "src/hazard_analyzer.py",
+      "lines": "1-183",
+      "complexity": "Orta",
+      "summary": "Uzamsal mesafe hesapları, gün ışığı yanılsamasını eleyen gerçek kıvılcım oranı ve potansiyel tehlike veri seti çıkarıcısı.",
+      "tags": ["tehlike-analizi", "kıvılcım", "uzamsal"]
+    },
+    {
+      "id": "func:box_center",
+      "label": "box_center()",
+      "type": "Function",
+      "layer": "ml_hazard",
+      "path": "src/hazard_analyzer.py",
+      "lines": "17-18",
+      "complexity": "Düşük",
+      "summary": "Sınırlayıcı kutunun merkez koordinatını döndürür.",
+      "tags": ["geometri", "merkez"]
+    },
+    {
+      "id": "func:euclidean_dist",
+      "label": "euclidean_dist()",
+      "type": "Function",
+      "layer": "ml_hazard",
+      "path": "src/hazard_analyzer.py",
+      "lines": "21-22",
+      "complexity": "Düşük",
+      "summary": "İki nokta arasındaki Öklid mesafesini hesaplar.",
+      "tags": ["geometri", "mesafe"]
+    },
+    {
+      "id": "func:is_inside_or_near",
+      "label": "is_inside_or_near()",
+      "type": "Function",
+      "layer": "ml_hazard",
+      "path": "src/hazard_analyzer.py",
+      "lines": "25-31",
+      "complexity": "Düşük",
+      "summary": "Ekipman veya el aletinin ilgili işçiye %15 toleransla ait olup olmadığını kontrol eder.",
+      "tags": ["uzamsal", "eşleştirme"]
+    },
+    {
+      "id": "func:compute_true_spark_ratio",
+      "label": "compute_true_spark_ratio()",
+      "type": "Function",
+      "layer": "ml_hazard",
+      "path": "src/hazard_analyzer.py",
+      "lines": "34-69",
+      "complexity": "Orta",
+      "summary": "Arka plan parlaklığını denetleyip aşırı parlak ark çekirdeği (V>245, S<35) ile çevresel kor halesini birlikte doğrulayarak kıvılcım oranı döndürür.",
+      "tags": ["kıvılcım", "hsv", "parlama-filtresi"]
+    },
+    {
+      "id": "func:compute_spark_brightness_ratio",
+      "label": "compute_spark_brightness_ratio()",
+      "type": "Function",
+      "layer": "ml_hazard",
+      "path": "src/hazard_analyzer.py",
+      "lines": "72-74",
+      "complexity": "Düşük",
+      "summary": "compute_true_spark_ratio için geriye dönük uyumlu çağrı sarmalayıcısı.",
+      "tags": ["uyumluluk", "kıvılcım"]
+    },
+    {
+      "id": "func:extract_scene_hazard_features",
+      "label": "extract_scene_hazard_features()",
+      "type": "Function",
+      "layer": "ml_hazard",
+      "path": "src/hazard_analyzer.py",
+      "lines": "77-160",
+      "complexity": "Orta",
+      "summary": "configs.params eşikleriyle her işçi için alet-el, alet-yüz, kıvılcım oranı ve eksik KKD sayısını çıkarır.",
+      "tags": ["tehlike-skoru", "kkd-eksikliği"]
+    },
+    {
+      "id": "func:build_sh17_hazard_dataset",
+      "label": "build_sh17_hazard_dataset()",
+      "type": "Function",
+      "layer": "ml_hazard",
+      "path": "src/hazard_analyzer.py",
+      "lines": "163-183",
+      "complexity": "Orta",
+      "summary": "SH17DataLoader public API'si üzerinden görselleri tarayarak tool_hazard_features.csv tablosunu üretir.",
+      "tags": ["veri-seti", "pandas", "sh17"]
+    },
+    {
+      "id": "file:src/visualizer.py",
+      "label": "src/visualizer.py",
+      "type": "File",
+      "layer": "presentation",
+      "path": "src/visualizer.py",
+      "lines": "1-482",
+      "complexity": "Orta",
+      "summary": "Matplotlib ve Seaborn ile model kıyaslama, augmentation etkisi, CM panelleri, korelasyon ve 6 adımlı pipeline grafikleri üretir.",
+      "tags": ["matplotlib", "seaborn", "raporlama"]
+    },
+    {
+      "id": "func:plot_1_algorithm_comparison_dashboard",
+      "label": "plot_1_algorithm_comparison_dashboard()",
+      "type": "Function",
+      "layer": "presentation",
+      "path": "src/visualizer.py",
+      "lines": "59-111",
+      "complexity": "Orta",
+      "summary": "_TASK_METRIC_GROUPS kullanarak SVM, RF, kNN ve Haar modellerinin test metriklerini ve FPS değerlerini çizer.",
+      "tags": ["grafik", "kıyaslama", "fps"]
+    },
+    {
+      "id": "func:plot_2_augmentation_impact",
+      "label": "plot_2_augmentation_impact()",
+      "type": "Function",
+      "layer": "presentation",
+      "path": "src/visualizer.py",
+      "lines": "114-186",
+      "complexity": "Orta",
+      "summary": "Veri çoğaltma öncesi ve sonrası 5-Fold CV doğruluğu ile Test F1 skorlarını karşılaştırır.",
+      "tags": ["grafik", "augmentation", "cv"]
+    },
+    {
+      "id": "func:plot_3_grouped_confusion_matrices",
+      "label": "plot_3_grouped_confusion_matrices()",
+      "type": "Function",
+      "layer": "presentation",
+      "path": "src/visualizer.py",
+      "lines": "189-245",
+      "complexity": "Orta",
+      "summary": "Görev bazlı tüm algoritmaların karmaşıklık matrislerini yan yana panellerde sunar.",
+      "tags": ["grafik", "confusion-matrix"]
+    },
+    {
+      "id": "func:plot_4_full_feature_correlation_and_distributions",
+      "label": "plot_4_full_feature_correlation_and_distributions()",
+      "type": "Function",
+      "layer": "presentation",
+      "path": "src/visualizer.py",
+      "lines": "248-302",
+      "complexity": "Orta",
+      "summary": "9 HSV/kontur özniteliğinin korelasyon matrisini ve sınıf bazlı normalize ortalamalarını çizer.",
+      "tags": ["grafik", "korelasyon", "dağılım"]
+    },
+    {
+      "id": "func:plot_5_hazard_analysis_dashboard",
+      "label": "plot_5_hazard_analysis_dashboard()",
+      "type": "Function",
+      "layer": "presentation",
+      "path": "src/visualizer.py",
+      "lines": "305-359",
+      "complexity": "Orta",
+      "summary": "Alet kullanımı ve eksik KKD sayısına göre potansiyel tehlike korelasyonunu görselleştirir.",
+      "tags": ["grafik", "tehlike-panosu"]
+    },
+    {
+      "id": "func:plot_6_real_pipeline_steps",
+      "label": "plot_6_real_pipeline_steps()",
+      "type": "Function",
+      "layer": "presentation",
+      "path": "src/visualizer.py",
+      "lines": "400-467",
+      "complexity": "Orta",
+      "summary": "Gerçek örnekler üzerinde CLAHE, tek geçişli extract_hsv_patch_artifacts ve render_hog_orientation_canvas adımlarını çizer.",
+      "tags": ["grafik", "pipeline-adımları", "tek-geçiş"]
+    },
+    {
+      "id": "func:run_full_visualization_suite",
+      "label": "run_full_visualization_suite()",
+      "type": "Function",
+      "layer": "presentation",
+      "path": "src/visualizer.py",
+      "lines": "470-478",
+      "complexity": "Düşük",
+      "summary": "Tüm rapor ve sunum grafiklerini results/figures/ altına sırayla üretir.",
+      "tags": ["orkestrasyon", "görselleştirme"]
+    },
+    {
+      "id": "file:main_pipeline.py",
+      "label": "main_pipeline.py",
+      "type": "File",
+      "layer": "presentation",
+      "path": "main_pipeline.py",
+      "lines": "1-133",
+      "complexity": "Orta",
+      "summary": "Eğitim, değerlendirme ve tekil görsel tahmin modlarını yöneten ana CLI giriş noktası.",
+      "tags": ["cli", "pipeline", "giriş-noktası"]
+    },
+    {
+      "id": "func:run_training_pipeline",
+      "label": "run_training_pipeline()",
+      "type": "Function",
+      "layer": "presentation",
+      "path": "main_pipeline.py",
+      "lines": "18-84",
+      "complexity": "Orta",
+      "summary": "3 görev için veri çıkarımı, istatistikler, GroupCV'li augmentation sonrası eğitim, Haar kıyaslaması ve tehlike veri seti üretimini yönetir.",
+      "tags": ["eğitim-hattı", "orkestrasyon"]
+    },
+    {
+      "id": "func:run_single_image_inference",
+      "label": "run_single_image_inference()",
+      "type": "Function",
+      "layer": "presentation",
+      "path": "main_pipeline.py",
+      "lines": "87-118",
+      "complexity": "Orta",
+      "summary": "Birleşik ROI döngüsüyle tek görüntü üzerinde baret, maske ve yelek tahmini yapıp işaretli görseli kaydeder.",
+      "tags": ["çıkarım", "cli", "tekil-görsel"]
+    },
+    {
+      "id": "file:demo_showcase.py",
+      "label": "demo_showcase.py",
+      "type": "File",
+      "layer": "presentation",
+      "path": "demo_showcase.py",
+      "lines": "1-1122",
+      "complexity": "Yüksek",
+      "summary": "Modülerleştirilmiş canlı demo vitrini: önbellekli sahne havuzu, çoklu çalışan seçimi, belirsizlik değerlendirmesi ve uzamsal risk panosu.",
+      "tags": ["gui", "demo", "opencv", "modüler"]
+    },
+    {
+      "id": "func:resolve_scene_annotations",
+      "label": "resolve_scene_annotations()",
+      "type": "Function",
+      "layer": "presentation",
+      "path": "demo_showcase.py",
+      "lines": "86-122",
+      "complexity": "Orta",
+      "summary": "SH17 public API, önbellekli demo_scenes.json indeksi veya tekil HaarCascadeAnalyzer ile sahne kutularını çözer.",
+      "tags": ["etiket-çözümleme", "önbellek"]
+    },
+    {
+      "id": "func:detect_backlight_helmet_dome",
+      "label": "detect_backlight_helmet_dome()",
+      "type": "Function",
+      "layer": "ml_hazard",
+      "path": "demo_showcase.py",
+      "lines": "273-310",
+      "complexity": "Orta",
+      "summary": "Ters ışıkta kalan koyu kafa kırpımlarında Otsu silüet eşiği ve solidity/circularity ile baret kubbesini doğrular.",
+      "tags": ["ters-ışık", "silüet", "baret"]
+    },
+    {
+      "id": "func:evaluate_region_with_uncertainty",
+      "label": "evaluate_region_with_uncertainty()",
+      "type": "Function",
+      "layer": "ml_hazard",
+      "path": "demo_showcase.py",
+      "lines": "328-420",
+      "complexity": "Orta",
+      "summary": "Tek geçişli extract_hsv_patch_artifacts ve modül-seviyesi CLAHE ile 5 adımlı şerit üretir; düşük ışık veya sınır olasılıkta (-1) belirsiz kararı verir.",
+      "tags": ["belirsizlik", "tek-geçiş", "şerit-panel"]
+    },
+    {
+      "id": "func:rank_and_filter_persons",
+      "label": "rank_and_filter_persons()",
+      "type": "Function",
+      "layer": "presentation",
+      "path": "demo_showcase.py",
+      "lines": "423-457",
+      "complexity": "Orta",
+      "summary": "Sahnedeki çalışanları KKD/uzuv etiket puanı ve alan oranına göre sıralayıp arka plan gürültüsünü eler.",
+      "tags": ["işçi-filtreleme", "sıralama"]
+    },
+    {
+      "id": "func:build_dashboard_canvas",
+      "label": "build_dashboard_canvas()",
+      "type": "Function",
+      "layer": "presentation",
+      "path": "demo_showcase.py",
+      "lines": "883-971",
+      "complexity": "Orta",
+      "summary": "_resolve_worker_rois, _assess_spatial_hazards, _draw_dashboard_scene_overlays ve _draw_right_metrics_panel yardımcılarını orkestre ederek 1380x760 panoyu çizer.",
+      "tags": ["dashboard", "orkestrasyon", "canvas"]
+    },
+    {
+      "id": "func:run_interactive_demo",
+      "label": "run_interactive_demo()",
+      "type": "Function",
+      "layer": "presentation",
+      "path": "demo_showcase.py",
+      "lines": "998-1108",
+      "complexity": "Yüksek",
+      "summary": "N/P, W, B/H, R, X (DEMO_DIR korumalı silme), O, S ve Q kısayollarıyla canlı jüri arayüzünü çalıştırır.",
+      "tags": ["etkileşimli", "gui-döngüsü", "güvenli-silme"]
+    },
+    {
+      "id": "file:tests/test_teml_pipeline.py",
+      "label": "tests/test_teml_pipeline.py",
+      "type": "File",
+      "layer": "presentation",
+      "path": "tests/test_teml_pipeline.py",
+      "lines": "1-176",
+      "complexity": "Düşük",
+      "summary": "Geometri, HSV/HOG görselleştirme, <12ms çıkarım hızı, kıvılcım filtresi ve >=%90 metrik doğrulaması yapan birim test dosyası.",
+      "tags": ["test", "unittest", "doğrulama"]
+    },
+    {
+      "id": "class:TestTEMLPipeline",
+      "label": "TestTEMLPipeline",
+      "type": "Class",
+      "layer": "presentation",
+      "path": "tests/test_teml_pipeline.py",
+      "lines": "21-172",
+      "complexity": "Düşük",
+      "summary": "5 birim testiyle TEML pipeline'ının temel doğruluğunu ve performans sınırlarını test eder.",
+      "tags": ["unittest", "regresyon", "performans-testi"]
+    }
+  ],
+  "edges": [
+    {"source": "file:configs/params.py", "target": "doc:README.md", "type": "documents", "label": "Dokümante Eder"},
+    {"source": "file:configs/params.py", "target": "file:src/data_loader.py", "type": "imports", "label": "TASK_PPE_SPEC & Eşikler"},
+    {"source": "file:configs/params.py", "target": "file:src/hsv_contour.py", "type": "imports", "label": "PPE_HSV_RANGES"},
+    {"source": "file:configs/params.py", "target": "file:src/hog_models.py", "type": "imports", "label": "HOG/SVM/Seed Parametreleri"},
+    {"source": "file:configs/params.py", "target": "file:src/haar_detector.py", "type": "imports", "label": "RANDOM_SEED"},
+    {"source": "file:configs/params.py", "target": "file:src/hazard_analyzer.py", "type": "imports", "label": "KKD Sınıfları & Risk Eşikleri"},
+    {"source": "file:configs/params.py", "target": "file:demo_showcase.py", "type": "imports", "label": "KKD Grupları & Eşikler"},
+
+    {"source": "file:src/data_loader.py", "target": "class:BoxAnnotation", "type": "defines", "label": "Tanımlar"},
+    {"source": "file:src/data_loader.py", "target": "class:SH17DataLoader", "type": "defines", "label": "Tanımlar"},
+    {"source": "class:SH17DataLoader", "target": "func:compute_iou", "type": "calls", "label": "IoU Hesaplar"},
+    {"source": "class:SH17DataLoader", "target": "func:box_overlap_ratio", "type": "calls", "label": "Örtüşme Hesaplar"},
+
+    {"source": "file:src/hsv_contour.py", "target": "func:create_hsv_range_mask", "type": "defines", "label": "Tanımlar"},
+    {"source": "file:src/hsv_contour.py", "target": "func:create_combined_ppe_mask", "type": "defines", "label": "Tanımlar"},
+    {"source": "file:src/hsv_contour.py", "target": "func:extract_hsv_patch_artifacts", "type": "defines", "label": "Tanımlar"},
+    {"source": "file:src/hsv_contour.py", "target": "func:extract_hsv_contour_features", "type": "defines", "label": "Tanımlar"},
+    {"source": "file:src/hsv_contour.py", "target": "func:build_hsv_contour_dataframe", "type": "defines", "label": "Tanımlar"},
+    {"source": "file:src/hsv_contour.py", "target": "func:render_hog_orientation_canvas", "type": "defines", "label": "Tanımlar"},
+    {"source": "func:create_combined_ppe_mask", "target": "func:create_hsv_range_mask", "type": "calls", "label": "Maske Birleştirir"},
+    {"source": "func:extract_hsv_patch_artifacts", "target": "func:create_combined_ppe_mask", "type": "calls", "label": "KKD Maskesi Üretir"},
+    {"source": "func:extract_hsv_contour_features", "target": "func:extract_hsv_patch_artifacts", "type": "calls", "label": "Vektörü Döndürür"},
+    {"source": "func:build_hsv_contour_dataframe", "target": "func:extract_hsv_contour_features", "type": "calls", "label": "Öznitelikleri Toplar"},
+
+    {"source": "file:src/hog_models.py", "target": "class:HOGFeatureExtractor", "type": "defines", "label": "Tanımlar"},
+    {"source": "file:src/hog_models.py", "target": "func:augment_training_patches", "type": "defines", "label": "Tanımlar"},
+    {"source": "file:src/hog_models.py", "target": "func:train_and_evaluate_models", "type": "defines", "label": "Tanımlar"},
+    {"source": "file:src/hog_models.py", "target": "func:predict_single_patch", "type": "defines", "label": "Tanımlar"},
+    {"source": "class:HOGFeatureExtractor", "target": "func:extract_hsv_patch_artifacts", "type": "calls", "label": "Tek Geçişli HSV+Kontur"},
+    {"source": "func:train_and_evaluate_models", "target": "class:HOGFeatureExtractor", "type": "calls", "label": "Toplu Öznitelik Çıkarır"},
+    {"source": "func:predict_single_patch", "target": "class:HOGFeatureExtractor", "type": "calls", "label": "Tekil Öznitelik Çıkarır"},
+
+    {"source": "file:src/haar_detector.py", "target": "class:HaarCascadeAnalyzer", "type": "defines", "label": "Tanımlar"},
+    {"source": "class:HaarCascadeAnalyzer", "target": "func:compute_iou", "type": "calls", "label": "NMS/Kutu Çakışması"},
+    {"source": "class:HaarCascadeAnalyzer", "target": "func:create_hsv_range_mask", "type": "calls", "label": "Yelek & Baret HSV Maskesi"},
+
+    {"source": "file:src/hazard_analyzer.py", "target": "func:compute_true_spark_ratio", "type": "defines", "label": "Tanımlar"},
+    {"source": "file:src/hazard_analyzer.py", "target": "func:compute_spark_brightness_ratio", "type": "defines", "label": "Tanımlar"},
+    {"source": "file:src/hazard_analyzer.py", "target": "func:extract_scene_hazard_features", "type": "defines", "label": "Tanımlar"},
+    {"source": "file:src/hazard_analyzer.py", "target": "func:build_sh17_hazard_dataset", "type": "defines", "label": "Tanımlar"},
+    {"source": "func:compute_spark_brightness_ratio", "target": "func:compute_true_spark_ratio", "type": "calls", "label": "Delege Eder"},
+    {"source": "func:extract_scene_hazard_features", "target": "func:box_center", "type": "calls", "label": "Kutu Merkezi"},
+    {"source": "func:extract_scene_hazard_features", "target": "func:euclidean_dist", "type": "calls", "label": "Uzuv-Alet Mesafesi"},
+    {"source": "func:extract_scene_hazard_features", "target": "func:is_inside_or_near", "type": "calls", "label": "İşçi-Nesne Eşleşmesi"},
+    {"source": "func:extract_scene_hazard_features", "target": "func:compute_true_spark_ratio", "type": "calls", "label": "Gerçek Kıvılcım Oranı"},
+    {"source": "func:build_sh17_hazard_dataset", "target": "class:SH17DataLoader", "type": "calls", "label": "Public API (find_image_path, parse_annotations)"},
+    {"source": "func:build_sh17_hazard_dataset", "target": "func:extract_scene_hazard_features", "type": "calls", "label": "Sahne Riski Çıkarır"},
+
+    {"source": "file:main_pipeline.py", "target": "func:run_training_pipeline", "type": "defines", "label": "Tanımlar"},
+    {"source": "file:main_pipeline.py", "target": "func:run_single_image_inference", "type": "defines", "label": "Tanımlar"},
+    {"source": "func:run_training_pipeline", "target": "class:SH17DataLoader", "type": "calls", "label": "Eğitim/Test Yamaları Alır"},
+    {"source": "func:run_training_pipeline", "target": "func:build_hsv_contour_dataframe", "type": "calls", "label": "HSV İstatistikleri Üretir"},
+    {"source": "func:run_training_pipeline", "target": "func:augment_training_patches", "type": "calls", "label": "Grup Kimlikli Çoğaltma"},
+    {"source": "func:run_training_pipeline", "target": "func:train_and_evaluate_models", "type": "calls", "label": "Modelleri Eğitir"},
+    {"source": "func:run_training_pipeline", "target": "class:HaarCascadeAnalyzer", "type": "calls", "label": "Haar Baseline Değerlendirir"},
+    {"source": "func:run_training_pipeline", "target": "func:build_sh17_hazard_dataset", "type": "calls", "label": "Tehlike Tablosu Üretir"},
+    {"source": "func:run_single_image_inference", "target": "class:HaarCascadeAnalyzer", "type": "calls", "label": "Aday ROI Çıkarır"},
+    {"source": "func:run_single_image_inference", "target": "func:predict_single_patch", "type": "calls", "label": "Baret/Maske/Yelek Tahmini"},
+
+    {"source": "file:src/visualizer.py", "target": "func:run_full_visualization_suite", "type": "defines", "label": "Tanımlar"},
+    {"source": "func:run_full_visualization_suite", "target": "func:plot_1_algorithm_comparison_dashboard", "type": "calls", "label": "Çizer"},
+    {"source": "func:run_full_visualization_suite", "target": "func:plot_2_augmentation_impact", "type": "calls", "label": "Çizer"},
+    {"source": "func:run_full_visualization_suite", "target": "func:plot_3_grouped_confusion_matrices", "type": "calls", "label": "Çizer"},
+    {"source": "func:run_full_visualization_suite", "target": "func:plot_4_full_feature_correlation_and_distributions", "type": "calls", "label": "Çizer"},
+    {"source": "func:run_full_visualization_suite", "target": "func:plot_5_hazard_analysis_dashboard", "type": "calls", "label": "Çizer"},
+    {"source": "func:run_full_visualization_suite", "target": "func:plot_6_real_pipeline_steps", "type": "calls", "label": "Çizer"},
+    {"source": "func:plot_6_real_pipeline_steps", "target": "func:extract_hsv_patch_artifacts", "type": "calls", "label": "Tek Geçişli Maske & Kontur"},
+    {"source": "func:plot_6_real_pipeline_steps", "target": "func:render_hog_orientation_canvas", "type": "calls", "label": "HOG Yönelimlerini Çizer"},
+
+    {"source": "file:demo_showcase.py", "target": "func:resolve_scene_annotations", "type": "defines", "label": "Tanımlar"},
+    {"source": "file:demo_showcase.py", "target": "func:evaluate_region_with_uncertainty", "type": "defines", "label": "Tanımlar"},
+    {"source": "file:demo_showcase.py", "target": "func:detect_backlight_helmet_dome", "type": "defines", "label": "Tanımlar"},
+    {"source": "file:demo_showcase.py", "target": "func:rank_and_filter_persons", "type": "defines", "label": "Tanımlar"},
+    {"source": "file:demo_showcase.py", "target": "func:build_dashboard_canvas", "type": "defines", "label": "Tanımlar"},
+    {"source": "file:demo_showcase.py", "target": "func:run_interactive_demo", "type": "defines", "label": "Tanımlar"},
+    {"source": "func:resolve_scene_annotations", "target": "class:SH17DataLoader", "type": "calls", "label": "parse_annotations()"},
+    {"source": "func:resolve_scene_annotations", "target": "class:HaarCascadeAnalyzer", "type": "calls", "label": "Harici Çoklu İşçi Tarar"},
+    {"source": "func:run_interactive_demo", "target": "func:resolve_scene_annotations", "type": "calls", "label": "Sahne Kutularını Çözer"},
+    {"source": "func:run_interactive_demo", "target": "func:build_dashboard_canvas", "type": "calls", "label": "Dashboard Çizer"},
+    {"source": "func:build_dashboard_canvas", "target": "func:rank_and_filter_persons", "type": "calls", "label": "İşçileri Sıralar"},
+    {"source": "func:build_dashboard_canvas", "target": "func:evaluate_region_with_uncertainty", "type": "calls", "label": "Bölgeleri Değerlendirir"},
+    {"source": "func:build_dashboard_canvas", "target": "func:compute_true_spark_ratio", "type": "calls", "label": "Kıvılcım Doğrular"},
+    {"source": "func:evaluate_region_with_uncertainty", "target": "func:predict_single_patch", "type": "calls", "label": "ML Tahmini Alır"},
+    {"source": "func:evaluate_region_with_uncertainty", "target": "func:extract_hsv_patch_artifacts", "type": "calls", "label": "Tek Geçişli Maske & Kontur"},
+    {"source": "func:evaluate_region_with_uncertainty", "target": "func:detect_backlight_helmet_dome", "type": "calls", "label": "Ters Işık Kubbesi"},
+    {"source": "func:evaluate_region_with_uncertainty", "target": "func:render_hog_orientation_canvas", "type": "calls", "label": "HOG Gradyanlarını Çizer"},
+
+    {"source": "file:tests/test_teml_pipeline.py", "target": "class:TestTEMLPipeline", "type": "defines", "label": "Tanımlar"},
+    {"source": "class:TestTEMLPipeline", "target": "func:compute_iou", "type": "tests", "label": "IoU Testi"},
+    {"source": "class:TestTEMLPipeline", "target": "func:box_overlap_ratio", "type": "tests", "label": "Örtüşme Testi"},
+    {"source": "class:TestTEMLPipeline", "target": "func:extract_hsv_contour_features", "type": "tests", "label": "9B Öznitelik Testi"},
+    {"source": "class:TestTEMLPipeline", "target": "func:render_hog_orientation_canvas", "type": "tests", "label": "HOG Tuval Testi"},
+    {"source": "class:TestTEMLPipeline", "target": "func:predict_single_patch", "type": "tests", "label": "<12ms Önbellek Testi"},
+    {"source": "class:TestTEMLPipeline", "target": "func:compute_true_spark_ratio", "type": "tests", "label": "Kıvılcım & Beyaz Duvar Testi"}
+  ]
+}

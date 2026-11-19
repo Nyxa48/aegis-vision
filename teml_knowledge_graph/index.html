@@ -1,0 +1,1436 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>TEML Mimari Bilgi Grafiği</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet" />
+  <script type="text/javascript" src="https://unpkg.com/vis-network/standalone/umd/vis-network.min.js"></script>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['Inter', '-apple-system', 'BlinkMacSystemFont', 'Segoe UI', 'sans-serif'],
+            mono: ['JetBrains Mono', 'ui-monospace', 'SFMono-Regular', 'monospace']
+          }
+        }
+      }
+    };
+  </script>
+  <style>
+    :root {
+      --bg-canvas: #0c0f14;
+      --bg-surface: #12161f;
+      --bg-raised: #181d28;
+      --border-hairline: rgba(226, 232, 240, 0.08);
+      --border-strong: rgba(226, 232, 240, 0.16);
+      --text-primary: #f1f5f9;
+      --text-secondary: #94a3b8;
+      --text-muted: #64748b;
+      --accent: #10b981;
+    }
+    body {
+      background-color: var(--bg-canvas);
+      color: var(--text-primary);
+      font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+      -webkit-font-smoothing: antialiased;
+    }
+    #network-canvas {
+      width: 100%;
+      height: 100%;
+      background-color: var(--bg-canvas);
+      background-image: radial-gradient(rgba(148, 163, 184, 0.08) 1px, transparent 1px);
+      background-size: 24px 24px;
+    }
+    .panel-surface {
+      background-color: var(--bg-surface);
+      border-color: var(--border-hairline);
+    }
+    .card-surface {
+      background-color: var(--bg-raised);
+      border: 1px solid var(--border-hairline);
+    }
+    ::-webkit-scrollbar { width: 6px; height: 6px; }
+    ::-webkit-scrollbar-track { background: var(--bg-canvas); }
+    ::-webkit-scrollbar-thumb { background: #2a3242; border-radius: 3px; }
+    ::-webkit-scrollbar-thumb:hover { background: #3b465c; }
+    @media (prefers-reduced-motion: reduce) {
+      *, *::before, *::after {
+        transition-duration: 0.01ms !important;
+        animation-duration: 0.01ms !important;
+      }
+    }
+  </style>
+</head>
+<body class="h-screen flex flex-col overflow-hidden text-slate-100">
+
+  <header class="h-14 border-b panel-surface px-4 md:px-6 flex items-center justify-between gap-4 z-20 shrink-0">
+    <div class="flex items-center gap-3 min-w-0">
+      <button id="btn-toggle-left" type="button" aria-label="Filtre panelini aç veya kapat"
+              class="lg:hidden inline-flex items-center justify-center w-9 h-9 rounded-md border border-slate-700/70 bg-slate-800/60 text-slate-300 hover:text-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-emerald-400">
+        <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="1.5" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M3.75 6.75h16.5M3.75 12h16.5m-16.5 5.25h16.5"/></svg>
+      </button>
+      <span class="w-2 h-2 rounded-full bg-emerald-400 shrink-0" aria-hidden="true"></span>
+      <h1 class="text-base font-medium tracking-tight text-slate-100 flex items-center gap-2 truncate">
+        <span>TEML</span>
+        <span class="text-xs font-normal text-slate-300 bg-slate-800/90 border border-slate-700/70 px-2 py-0.5 rounded">Mimari Bilgi Grafiği</span>
+        <span id="stat-version" class="hidden sm:inline-block font-mono text-[11px] text-slate-400"></span>
+      </h1>
+      <span class="text-xs text-slate-400 hidden xl:inline-block border-l border-slate-800 pl-3 truncate">
+        Şantiye KKD Tespiti ve Uzamsal Tehlike Analizi Mimarisi
+      </span>
+    </div>
+
+    <div class="flex items-center gap-2 sm:gap-3 text-xs shrink-0">
+      <div class="hidden sm:flex items-center gap-2 bg-slate-900/90 px-3 py-1.5 rounded-md border border-slate-800">
+        <span class="text-slate-400">Düğüm</span>
+        <span id="stat-node-count" class="font-mono font-medium tabular-nums text-slate-100">0</span>
+        <span class="text-slate-700" aria-hidden="true">/</span>
+        <span class="text-slate-400">Bağlantı</span>
+        <span id="stat-edge-count" class="font-mono font-medium tabular-nums text-slate-100">0</span>
+      </div>
+      <button id="btn-reset-view" type="button" aria-label="Grafik görünümünü sıfırla"
+              class="h-9 bg-slate-800/90 hover:bg-slate-700/90 text-slate-200 px-3 rounded-md text-xs font-medium border border-slate-700/80 transition flex items-center gap-1.5 focus-visible:outline focus-visible:outline-2 focus-visible:outline-emerald-400">
+        <svg class="w-4 h-4 text-slate-400" fill="none" stroke="currentColor" stroke-width="1.5" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M16.023 9.348h4.992v-.001M2.985 19.644v-4.992m0 0h4.992m-4.993 0 3.181 3.183a8.25 8.25 0 0 0 13.803-3.7M4.031 9.865a8.25 8.25 0 0 1 13.803-3.7l3.181 3.182m0-4.991v4.99"/></svg>
+        <span class="hidden sm:inline">Görünümü sıfırla</span>
+      </button>
+      <button id="btn-toggle-right" type="button" aria-label="İnceleyici panelini aç veya kapat"
+              class="lg:hidden inline-flex items-center justify-center w-9 h-9 rounded-md border border-slate-700/70 bg-slate-800/60 text-slate-300 hover:text-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-emerald-400">
+        <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="1.5" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M11.25 11.25l.041-.02a.75.75 0 011.063.852l-.708 2.836a.75.75 0 001.063.853l.041-.021M21 12a9 9 0 11-18 0 9 9 0 0118 0zm-9-3.75h.008v.008H12V8.25z"/></svg>
+      </button>
+    </div>
+  </header>
+
+  <div class="flex-1 flex overflow-hidden relative">
+
+    <!-- Left Controls Panel -->
+    <aside id="left-panel" aria-label="Filtreler ve mimari rehber"
+           class="hidden lg:flex w-80 panel-surface border-r flex-col z-20 shrink-0 absolute lg:static inset-y-0 left-0 shadow-2xl lg:shadow-none">
+      <div class="p-4 border-b border-slate-800/90 space-y-4">
+        <div>
+          <div class="flex items-center justify-between mb-1.5">
+            <label for="search-input" class="text-xs font-medium text-slate-300">Ara</label>
+            <kbd class="text-[11px] font-mono text-slate-500 bg-slate-900 border border-slate-800 px-1.5 py-0.5 rounded">/</kbd>
+          </div>
+          <div class="relative">
+            <svg class="w-4 h-4 text-slate-500 absolute left-3 top-2.5 pointer-events-none" fill="none" stroke="currentColor" stroke-width="1.5" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="m21 21-5.197-5.197m0 0A7.5 7.5 0 1 0 5.196 5.196a7.5 7.5 0 0 0 10.607 10.607Z"/></svg>
+            <input type="text" id="search-input" placeholder="Dosya, sınıf veya fonksiyon"
+                   aria-label="Düğümlerde ara"
+                   class="w-full h-9 bg-slate-950/80 text-xs text-slate-100 rounded-md pl-9 pr-8 border border-slate-800 focus:outline-none focus:border-emerald-500 focus-visible:ring-1 focus-visible:ring-emerald-500 placeholder-slate-500" />
+            <button id="btn-clear-search" type="button" aria-label="Aramayı temizle"
+                    class="hidden absolute right-2 top-2 w-5 h-5 items-center justify-center rounded text-slate-400 hover:text-slate-100 focus-visible:outline focus-visible:outline-2 focus-visible:outline-emerald-400">
+              <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="1.5" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M6 18 18 6M6 6l12 12"/></svg>
+            </button>
+          </div>
+        </div>
+
+        <div>
+          <span class="text-xs font-medium text-slate-300 block mb-2">Düğüm tipi</span>
+          <div class="grid grid-cols-2 gap-2 text-xs" id="type-filters"></div>
+        </div>
+      </div>
+
+      <div class="p-4 border-b border-slate-800/90 space-y-2">
+        <span class="text-xs font-medium text-slate-300 block mb-1">Mimari katmanlar</span>
+        <div class="space-y-1" id="layer-filters"></div>
+      </div>
+
+      <!-- Guided Tour Stepper -->
+      <div class="p-4 flex-1 flex flex-col overflow-y-auto">
+        <div class="flex items-center justify-between mb-2">
+          <span class="text-xs font-medium text-slate-200 flex items-center gap-2">
+            <svg class="w-4 h-4 text-emerald-400" fill="none" stroke="currentColor" stroke-width="1.5" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M9 6.75V15m6-6v8.25m.503 3.498 4.875-2.437c.381-.19.622-.58.622-1.006V4.82c0-.836-.88-1.38-1.628-1.006l-3.869 1.934c-.317.159-.69.159-1.006 0L9.503 3.252a1.125 1.125 0 0 0-1.006 0L3.622 5.689C3.24 5.88 3 6.27 3 6.695V19.18c0 .836.88 1.38 1.628 1.006l3.869-1.934c.317-.159.69-.159 1.006 0l4.994 2.497c.317.158.69.158 1.006 0Z"/></svg>
+            Mimari rehber
+          </span>
+          <span id="tour-step-indicator" class="text-[11px] bg-slate-900 text-slate-300 border border-slate-800 px-2 py-0.5 rounded font-mono tabular-nums">- / -</span>
+        </div>
+
+        <div id="tour-card" class="card-surface rounded-md p-3.5 mb-3 text-xs">
+          <h2 id="tour-title" class="text-sm font-medium text-slate-100 mb-1.5"></h2>
+          <p id="tour-summary" class="text-slate-400 text-xs leading-relaxed mb-2.5"></p>
+          <div class="text-[11px] text-slate-400 font-mono" id="tour-focus-count"></div>
+        </div>
+
+        <div class="flex items-center gap-2 mt-auto pt-2">
+          <button id="tour-prev-btn" type="button" aria-label="Önceki rehber adımı"
+                  class="flex-1 h-9 bg-slate-800/90 hover:bg-slate-700/90 text-slate-200 rounded-md text-xs font-medium border border-slate-700/80 transition flex items-center justify-center gap-1.5 disabled:opacity-40 disabled:pointer-events-none focus-visible:outline focus-visible:outline-2 focus-visible:outline-emerald-400">
+            <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="1.5" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M10.5 19.5 3 12m0 0 7.5-7.5M3 12h18"/></svg>
+            <span>Önceki</span>
+          </button>
+          <button id="tour-next-btn" type="button" aria-label="Sonraki rehber adımı"
+                  class="flex-1 h-9 bg-slate-100 hover:bg-white text-slate-950 font-medium rounded-md text-xs transition flex items-center justify-center gap-1.5 disabled:opacity-40 disabled:pointer-events-none focus-visible:outline focus-visible:outline-2 focus-visible:outline-emerald-400">
+            <span>Sonraki</span>
+            <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="1.5" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M13.5 4.5 21 12m0 0-7.5 7.5M21 12H3"/></svg>
+          </button>
+        </div>
+      </div>
+    </aside>
+
+    <!-- Center Canvas -->
+    <main class="flex-1 relative min-w-0">
+      <div id="network-canvas" aria-label="Etkileşimli mimari bilgi grafiği tuvali"></div>
+
+      <div class="hidden sm:flex absolute bottom-4 left-4 bg-slate-950/90 border border-slate-800 rounded-md px-3 py-2 text-[11px] text-slate-400 pointer-events-none items-center gap-4">
+        <span class="flex items-center gap-1.5">
+          <svg class="w-3.5 h-3.5 text-slate-500" fill="none" stroke="currentColor" stroke-width="1.5" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M15.042 21.672 13.684 16.6m0 0-2.51 2.225.569-9.47 5.227 7.917-3.286-.672Zm-7.518-.267A8.25 8.25 0 1 1 20.25 10.5M8.288 14.212A5.25 5.25 0 1 1 17.25 10.5"/></svg>
+          Tıkla: İncele
+        </span>
+        <span class="flex items-center gap-1.5">
+          <svg class="w-3.5 h-3.5 text-slate-500" fill="none" stroke="currentColor" stroke-width="1.5" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="m21 21-5.197-5.197m0 0A7.5 7.5 0 1 0 5.196 5.196a7.5 7.5 0 0 0 10.607 10.607ZM10.5 7.5v6m3-3h-6"/></svg>
+          Tekerlek: Yakınlaş
+        </span>
+        <span class="flex items-center gap-1.5">
+          <svg class="w-3.5 h-3.5 text-slate-500" fill="none" stroke="currentColor" stroke-width="1.5" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M7.5 21 3 16.5m0 0L7.5 12M3 16.5h13.5m0-13.5L21 7.5m0 0L16.5 12M21 7.5H7.5"/></svg>
+          Sürükle: Taşı
+        </span>
+      </div>
+    </main>
+
+    <!-- Right Inspector Panel -->
+    <aside id="inspector-panel" aria-label="Düğüm inceleyici"
+           class="hidden lg:flex w-96 panel-surface border-l flex-col z-20 shrink-0 overflow-y-auto absolute lg:static inset-y-0 right-0 shadow-2xl lg:shadow-none">
+      <div class="p-4 border-b border-slate-800/90 flex items-center justify-between">
+        <span class="text-xs font-medium text-slate-300">Düğüm inceleyici</span>
+        <span id="node-badge-type" class="text-[11px] font-mono px-2 py-0.5 rounded bg-slate-800/90 text-slate-300 border border-slate-700/70">Seçim yok</span>
+      </div>
+
+      <div id="inspector-content" class="p-4 space-y-4 text-xs">
+        <div id="inspector-empty" class="text-center py-16 text-slate-400">
+          <svg class="w-8 h-8 mx-auto mb-3 text-slate-600" fill="none" stroke="currentColor" stroke-width="1.5" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M11.25 11.25l.041-.02a.75.75 0 011.063.852l-.708 2.836a.75.75 0 001.063.853l.041-.021M21 12a9 9 0 11-18 0 9 9 0 0118 0zm-9-3.75h.008v.008H12V8.25z"/></svg>
+          <p class="text-sm font-medium text-slate-300">Bir düğüm seçin</p>
+          <p class="text-xs text-slate-500 mt-1 max-w-[220px] mx-auto leading-relaxed">Grafikteki bir bileşene tıklayarak mimari detaylarını ve bağlantılarını inceleyin.</p>
+        </div>
+
+        <div id="inspector-details" class="space-y-4 hidden">
+          <div>
+            <h2 id="node-title" class="text-base font-medium text-slate-100 break-words"></h2>
+            <div id="node-subtitle" class="text-emerald-400 font-mono text-xs mt-0.5"></div>
+          </div>
+
+          <div class="card-surface rounded-md p-3">
+            <span class="text-[11px] font-medium text-slate-400 block mb-1">Mimari özeti</span>
+            <p id="node-summary" class="text-slate-200 text-xs leading-relaxed select-text"></p>
+          </div>
+
+          <div class="grid grid-cols-2 gap-2 text-xs">
+            <div class="card-surface p-3 rounded-md">
+              <span class="text-slate-400 block text-[11px] mb-0.5">Katman</span>
+              <span id="node-layer" class="font-medium text-slate-100"></span>
+            </div>
+            <div class="card-surface p-3 rounded-md">
+              <span class="text-slate-400 block text-[11px] mb-0.5">Karmaşıklık</span>
+              <span id="node-complexity" class="font-medium"></span>
+            </div>
+          </div>
+
+          <div class="card-surface p-3 rounded-md text-xs flex items-start justify-between gap-2">
+            <div class="min-w-0">
+              <span class="text-slate-400 block text-[11px] mb-0.5">Dosya konumu ve satırlar</span>
+              <div id="node-path-lines" class="font-mono text-slate-200 break-all select-text"></div>
+            </div>
+            <button id="btn-copy-path" type="button" aria-label="Dosya yolunu kopyala"
+                    class="shrink-0 mt-1 px-2 py-1 rounded bg-slate-800 hover:bg-slate-700 border border-slate-700 text-[11px] font-mono text-slate-300 transition focus-visible:outline focus-visible:outline-2 focus-visible:outline-emerald-400">
+              Kopyala
+            </button>
+          </div>
+
+          <div>
+            <span class="text-[11px] font-medium text-slate-400 block mb-1.5">Etiketler</span>
+            <div id="node-tags" class="flex flex-wrap gap-1.5"></div>
+          </div>
+
+          <div class="border-t border-slate-800 pt-4 space-y-4">
+            <div>
+              <span class="text-xs font-medium text-slate-300 block mb-1.5">Giden bağlantılar</span>
+              <ul id="node-outgoing" class="space-y-1.5 text-xs"></ul>
+            </div>
+            <div>
+              <span class="text-xs font-medium text-slate-300 block mb-1.5">Gelen bağlantılar</span>
+              <ul id="node-incoming" class="space-y-1.5 text-xs"></ul>
+            </div>
+          </div>
+        </div>
+      </div>
+    </aside>
+  </div>
+
+  <script type="application/json" id="knowledge-graph-data">
+{
+  "metadata": {
+    "title": "TEML - Klasik Makine Öğrenmesi & Bilgisayarlı Görü ile Şantiye KKD ve Tehlike Tespit Sistemi",
+    "project": "TEML (Geleneksel Makine Öğrenmesi ve Görü İşleme)",
+    "description": "SH17 veri seti üzerinde tek geçişli HOG+HSV öznitelik çıkarımı, sızıntısız StratifiedGroupKFold, %90+ doğruluklu SVM/RF/kNN modelleri, Haar Cascade taban çizgisi, uzamsal kıvılcım/tehlike analizi ve modüler canlı demo arayüzünü haritalandıran güncel bilgi grafiği.",
+    "version": "2.2.0",
+    "generated_date": "2026-11-19",
+    "layers": [
+      {
+        "id": "config",
+        "name": "Konfigürasyon & Altyapı",
+        "color": "#f59e0b",
+        "description": "Merkezi dosya yolları, KKD sınıf grupları, risk/belirsizlik eşikleri, HSV renk aralıkları ve model hiperparametreleri"
+      },
+      {
+        "id": "data_feature",
+        "name": "Veri & Öznitelik Mühendisliği",
+        "color": "#3b82f6",
+        "description": "SH17 veri yükleyici, XML/TXT ayrıştırma, tek geçişli HSV/kontur paketleme ve HOG yönelim görselleştirmesi"
+      },
+      {
+        "id": "ml_hazard",
+        "name": "ML & Tehlike Analizi",
+        "color": "#10b981",
+        "description": "StratifiedGroupKFold ile SVM/RF/kNN eğitimi, önbellekli çıkarım, Haar Cascade tarayıcısı, kıvılcım ve uzamsal tehlike analizi"
+      },
+      {
+        "id": "presentation",
+        "name": "Sunum, Test & Görselleştirme",
+        "color": "#8b5cf6",
+        "description": "Rapor grafikleri, modüler OpenCV canlı demo vitrini, uçtan uca pipeline ve birim test doğrulama paketi"
+      }
+    ]
+  },
+  "guided_tour": [
+    {
+      "step": 1,
+      "title": "1. Merkezi Konfigürasyon & Sözleşme",
+      "summary": "Tüm dosya yolları, 17 sınıflı SH17 haritası, TASK_PPE_SPEC, KKD sınıf grupları, risk eşikleri (0.26 / 0.34 / 0.015) ve belirsizlik sınırları configs/params.py içinde tek doğruluk kaynağı olarak tutulur.",
+      "focus_nodes": [
+        "file:configs/params.py",
+        "doc:README.md"
+      ]
+    },
+    {
+      "step": 2,
+      "title": "2. Veri Yükleme ve Etiket Eşleme",
+      "summary": "SH17DataLoader (find_image_path, parse_annotations) XML VOC ve YOLO TXT etiketlerini okur; compute_iou ve box_overlap_ratio ile baret, yelek ve maske eğitim yamalarını hazırlar.",
+      "focus_nodes": [
+        "file:src/data_loader.py",
+        "class:SH17DataLoader",
+        "class:BoxAnnotation",
+        "func:compute_iou",
+        "func:box_overlap_ratio"
+      ]
+    },
+    {
+      "step": 3,
+      "title": "3. Tek Geçişli HSV/Kontur ve HOG Çıkarımı",
+      "summary": "extract_hsv_patch_artifacts tek geçişte GaussianBlur, HSV dönüşümü, morfolojik maske, kontur ve 9 boyutlu öznitelik vektörünü üretir; HOGFeatureExtractor ve render_hog_orientation_canvas bu çıktıyı yeniden işleme yapmadan kullanır.",
+      "focus_nodes": [
+        "file:src/hsv_contour.py",
+        "func:create_hsv_range_mask",
+        "func:create_combined_ppe_mask",
+        "func:extract_hsv_patch_artifacts",
+        "func:extract_hsv_contour_features",
+        "func:render_hog_orientation_canvas",
+        "class:HOGFeatureExtractor"
+      ]
+    },
+    {
+      "step": 4,
+      "title": "4. Sızıntısız Model Eğitimi, Önbellekli Çıkarım ve Haar",
+      "summary": "augment_training_patches grup kimlikleri üretir; train_and_evaluate_models StratifiedGroupKFold ve Pipeline(StandardScaler) ile SVM/RF/kNN eğitir. HaarCascadeAnalyzer ise create_hsv_range_mask ile harici sahnelerde çoklu işçi/kıvılcım tarar.",
+      "focus_nodes": [
+        "file:src/hog_models.py",
+        "func:augment_training_patches",
+        "func:train_and_evaluate_models",
+        "func:predict_single_patch",
+        "file:src/haar_detector.py",
+        "class:HaarCascadeAnalyzer"
+      ]
+    },
+    {
+      "step": 5,
+      "title": "5. Uzamsal Tehlike ve Gerçek Kıvılcım Doğrulaması",
+      "summary": "compute_true_spark_ratio parlak gün ışığı duvarlarını eleyip sıcak çekirdek + kor halesini doğrular; extract_scene_hazard_features ise el/yüz mesafesi ve eksik KKD sayısına göre tehlike etiketi üretir.",
+      "focus_nodes": [
+        "file:src/hazard_analyzer.py",
+        "func:compute_true_spark_ratio",
+        "func:extract_scene_hazard_features",
+        "func:build_sh17_hazard_dataset"
+      ]
+    },
+    {
+      "step": 6,
+      "title": "6. Görselleştirme ve Modüler Canlı Demo",
+      "summary": "visualizer.py 6 sunum panosunu tek geçişli HSV çıkarımıyla üretir; demo_showcase.py ise önbellekli sahne çözümleme ve ayrıştırılmış dashboard yardımcılarıyla (1380x760) etkileşimli jüri arayüzü sunar.",
+      "focus_nodes": [
+        "file:main_pipeline.py",
+        "func:run_training_pipeline",
+        "file:src/visualizer.py",
+        "func:run_full_visualization_suite",
+        "file:demo_showcase.py",
+        "func:build_dashboard_canvas",
+        "func:run_interactive_demo"
+      ]
+    },
+    {
+      "step": 7,
+      "title": "7. Birim Testler ve Regresyon Güvencesi",
+      "summary": "TestTEMLPipeline; IoU/örtüşme matematiğini, HSV/HOG görselleştirmesini, <12ms önbellekli model çıkarımını, kıvılcım filtresini ve tüm görevlerde >=%90 doğruluk/F1 metriklerini doğrular.",
+      "focus_nodes": [
+        "file:tests/test_teml_pipeline.py",
+        "class:TestTEMLPipeline"
+      ]
+    }
+  ],
+  "nodes": [
+    {
+      "id": "doc:README.md",
+      "label": "README.md",
+      "type": "Document",
+      "layer": "presentation",
+      "path": "README.md",
+      "lines": "1-114",
+      "complexity": "Düşük",
+      "summary": "İki dilli (EN/TR) proje mimarisi, kurulum adımları, %90+ doğruluk metrik özeti, demo kısayolları ve pipeline çalıştırma komutları.",
+      "tags": ["dokümantasyon", "markdown", "en-tr", "mimari"]
+    },
+    {
+      "id": "file:configs/params.py",
+      "label": "configs/params.py",
+      "type": "File",
+      "layer": "config",
+      "path": "configs/params.py",
+      "lines": "1-113",
+      "complexity": "Düşük",
+      "summary": "Dizin yolları, SH17 sınıf haritası, TASK_PPE_SPEC, KKD sınıf grupları, HSV aralıkları, HOG/SVM ızgarası, tehlike ve belirsizlik eşikleri için tek doğruluk kaynağı.",
+      "tags": ["konfigürasyon", "parametreler", "eşikler", "ssot"]
+    },
+    {
+      "id": "file:src/data_loader.py",
+      "label": "src/data_loader.py",
+      "type": "File",
+      "layer": "data_feature",
+      "path": "src/data_loader.py",
+      "lines": "1-301",
+      "complexity": "Orta",
+      "summary": "SH17 XML VOC ve YOLO TXT etiketlerini ayrıştıran, TASK_PPE_SPEC üzerinden pozitif/negatif KKD kırpımları üreten modül.",
+      "tags": ["veri-yükleme", "xml", "yolo", "patch"]
+    },
+    {
+      "id": "class:BoxAnnotation",
+      "label": "BoxAnnotation",
+      "type": "Class",
+      "layer": "data_feature",
+      "path": "src/data_loader.py",
+      "lines": "23-45",
+      "complexity": "Düşük",
+      "summary": "Sınıf ID, sınıf adı ve piksel koordinatlarını (width, height, area, coords) kapsülleyen dataclass.",
+      "tags": ["dataclass", "bounding-box", "veri-modeli"]
+    },
+    {
+      "id": "func:compute_iou",
+      "label": "compute_iou()",
+      "type": "Function",
+      "layer": "data_feature",
+      "path": "src/data_loader.py",
+      "lines": "48-63",
+      "complexity": "Düşük",
+      "summary": "İki dikdörtgen kutu arasındaki Intersection over Union (IoU) oranını hesaplar.",
+      "tags": ["geometri", "iou", "eşleştirme"]
+    },
+    {
+      "id": "func:box_overlap_ratio",
+      "label": "box_overlap_ratio()",
+      "type": "Function",
+      "layer": "data_feature",
+      "path": "src/data_loader.py",
+      "lines": "66-74",
+      "complexity": "Düşük",
+      "summary": "İç kutunun dış kutu içinde kapladığı kesişim oranını (inner area bazlı) hesaplar.",
+      "tags": ["geometri", "kapsama", "eşleştirme"]
+    },
+    {
+      "id": "class:SH17DataLoader",
+      "label": "SH17DataLoader",
+      "type": "Class",
+      "layer": "data_feature",
+      "path": "src/data_loader.py",
+      "lines": "77-300",
+      "complexity": "Yüksek",
+      "summary": "find_image_path, parse_annotations, load_split_stems ve extract_binary_task_patches metotlarıyla SH17 veri setini okur ve dengeli 64x64 yamalar üretir.",
+      "tags": ["data-loader", "sh17", "public-api"]
+    },
+    {
+      "id": "file:src/hsv_contour.py",
+      "label": "src/hsv_contour.py",
+      "type": "File",
+      "layer": "data_feature",
+      "path": "src/hsv_contour.py",
+      "lines": "1-138",
+      "complexity": "Orta",
+      "summary": "Önbellekli morfoloji çekirdekleri, tek geçişli HSV+kontur paketleyicisi ve HOG gradyan yönelim çizicisi.",
+      "tags": ["hsv", "kontur", "morfoloji", "hog-görselleştirme"]
+    },
+    {
+      "id": "func:create_hsv_range_mask",
+      "label": "create_hsv_range_mask()",
+      "type": "Function",
+      "layer": "data_feature",
+      "path": "src/hsv_contour.py",
+      "lines": "24-31",
+      "complexity": "Düşük",
+      "summary": "Seçili KKD HSV renk aralıklarını bitwise_or ile birleştirerek ham ikili maske üretir (Haar tarayıcısı tarafından da paylaşılır).",
+      "tags": ["hsv", "maske", "paylaşımlı"]
+    },
+    {
+      "id": "func:create_combined_ppe_mask",
+      "label": "create_combined_ppe_mask()",
+      "type": "Function",
+      "layer": "data_feature",
+      "path": "src/hsv_contour.py",
+      "lines": "34-40",
+      "complexity": "Düşük",
+      "summary": "create_hsv_range_mask çıktısına önbellekli 3x3 elips çekirdekle Open+Close morfolojik temizliği uygular.",
+      "tags": ["hsv", "maske", "morfoloji"]
+    },
+    {
+      "id": "func:extract_hsv_patch_artifacts",
+      "label": "extract_hsv_patch_artifacts()",
+      "type": "Function",
+      "layer": "data_feature",
+      "path": "src/hsv_contour.py",
+      "lines": "43-86",
+      "complexity": "Orta",
+      "summary": "64x64 görüntüden tek geçişte (hsv, mask, en büyük kontur, 9B öznitelik vektörü) üreterek tekrarlı bulanıklaştırma ve renk dönüşümünü ortadan kaldırır.",
+      "tags": ["tek-geçiş", "optimizasyon", "kontur", "öznitelik"]
+    },
+    {
+      "id": "func:extract_hsv_contour_features",
+      "label": "extract_hsv_contour_features()",
+      "type": "Function",
+      "layer": "data_feature",
+      "path": "src/hsv_contour.py",
+      "lines": "89-94",
+      "complexity": "Düşük",
+      "summary": "extract_hsv_patch_artifacts üzerinden 9 boyutlu HSV ve kontur geometrik öznitelik vektörünü döndürür.",
+      "tags": ["öznitelik", "vektör", "geometri"]
+    },
+    {
+      "id": "func:build_hsv_contour_dataframe",
+      "label": "build_hsv_contour_dataframe()",
+      "type": "Function",
+      "layer": "data_feature",
+      "path": "src/hsv_contour.py",
+      "lines": "97-105",
+      "complexity": "Düşük",
+      "summary": "İstatistik ve korelasyon analizleri için tüm eğitim yamalarından DataFrame oluşturur.",
+      "tags": ["dataframe", "korelasyon", "istatistik"]
+    },
+    {
+      "id": "func:render_hog_orientation_canvas",
+      "label": "render_hog_orientation_canvas()",
+      "type": "Function",
+      "layer": "data_feature",
+      "path": "src/hsv_contour.py",
+      "lines": "108-138",
+      "complexity": "Orta",
+      "summary": "Sobel gradyanlarından 8x8 HOG hücrelerinin baskın yönelim vektörlerini görsel tuvale çizer.",
+      "tags": ["hog", "sobel", "görselleştirme"]
+    },
+    {
+      "id": "file:src/hog_models.py",
+      "label": "src/hog_models.py",
+      "type": "File",
+      "layer": "ml_hazard",
+      "path": "src/hog_models.py",
+      "lines": "1-244",
+      "complexity": "Orta",
+      "summary": "HOG+HSV 1807-B öznitelik çıkarımı, grup tabanlı veri çoğaltma, sızıntısız StratifiedGroupKFold eğitimi ve önbellekli çıkarım.",
+      "tags": ["svm", "random-forest", "knn", "pipeline"]
+    },
+    {
+      "id": "class:HOGFeatureExtractor",
+      "label": "HOGFeatureExtractor",
+      "type": "Class",
+      "layer": "ml_hazard",
+      "path": "src/hog_models.py",
+      "lines": "29-56",
+      "complexity": "Orta",
+      "summary": "CLAHE + HOG (1764B) + extract_hsv_patch_artifacts (9B) + HSV histogramlarını (34B) tek geçişte birleştirir.",
+      "tags": ["hog", "clahe", "hsv-histogram"]
+    },
+    {
+      "id": "func:augment_training_patches",
+      "label": "augment_training_patches()",
+      "type": "Function",
+      "layer": "ml_hazard",
+      "path": "src/hog_models.py",
+      "lines": "76-104",
+      "complexity": "Düşük",
+      "summary": "Eğitim yamalarına Flip + ±12° döndürme uygular ve CV veri sızıntısını önlemek için grup kimlikleri (groups) döndürür.",
+      "tags": ["augmentation", "data-leakage", "groups"]
+    },
+    {
+      "id": "func:train_and_evaluate_models",
+      "label": "train_and_evaluate_models()",
+      "type": "Function",
+      "layer": "ml_hazard",
+      "path": "src/hog_models.py",
+      "lines": "107-225",
+      "complexity": "Yüksek",
+      "summary": "GridSearchCV + Pipeline(StandardScaler) ve StratifiedGroupKFold ile SVM, RF, kNN modellerini eğitir, FPS ölçer ve .joblib paketini kaydeder.",
+      "tags": ["gridsearch", "group-cv", "joblib", "eğitim"]
+    },
+    {
+      "id": "func:predict_single_patch",
+      "label": "predict_single_patch()",
+      "type": "Function",
+      "layer": "ml_hazard",
+      "path": "src/hog_models.py",
+      "lines": "228-243",
+      "complexity": "Düşük",
+      "summary": "Paylaşımlı _get_extractor() ve _BUNDLE_CACHE kullanarak 64x64 yama üzerinde milisaniye altı-üstü (<12ms) önbellekli tahmin yapar.",
+      "tags": ["çıkarım", "önbellek", "hız"]
+    },
+    {
+      "id": "file:src/haar_detector.py",
+      "label": "src/haar_detector.py",
+      "type": "File",
+      "layer": "ml_hazard",
+      "path": "src/haar_detector.py",
+      "lines": "1-412",
+      "complexity": "Yüksek",
+      "summary": "Haar Cascade + HOG insan + HSV renk/kıvılcım sezgileriyle harici görsellerde işçi/KKD taraması ve maske taban çizgisi CV ölçümü.",
+      "tags": ["haar", "hog-people", "kıvılcım", "baseline"]
+    },
+    {
+      "id": "class:HaarCascadeAnalyzer",
+      "label": "HaarCascadeAnalyzer",
+      "type": "Class",
+      "layer": "ml_hazard",
+      "path": "src/haar_detector.py",
+      "lines": "25-411",
+      "complexity": "Yüksek",
+      "summary": "detect_faces, detect_all_workers_in_wild_image, extract_candidate_rois_from_raw_image ve evaluate_haar_on_patches metotlarını barındırır.",
+      "tags": ["opencv", "yüz-tespiti", "wild-inference"]
+    },
+    {
+      "id": "file:src/hazard_analyzer.py",
+      "label": "src/hazard_analyzer.py",
+      "type": "File",
+      "layer": "ml_hazard",
+      "path": "src/hazard_analyzer.py",
+      "lines": "1-183",
+      "complexity": "Orta",
+      "summary": "Uzamsal mesafe hesapları, gün ışığı yanılsamasını eleyen gerçek kıvılcım oranı ve potansiyel tehlike veri seti çıkarıcısı.",
+      "tags": ["tehlike-analizi", "kıvılcım", "uzamsal"]
+    },
+    {
+      "id": "func:box_center",
+      "label": "box_center()",
+      "type": "Function",
+      "layer": "ml_hazard",
+      "path": "src/hazard_analyzer.py",
+      "lines": "17-18",
+      "complexity": "Düşük",
+      "summary": "Sınırlayıcı kutunun merkez koordinatını döndürür.",
+      "tags": ["geometri", "merkez"]
+    },
+    {
+      "id": "func:euclidean_dist",
+      "label": "euclidean_dist()",
+      "type": "Function",
+      "layer": "ml_hazard",
+      "path": "src/hazard_analyzer.py",
+      "lines": "21-22",
+      "complexity": "Düşük",
+      "summary": "İki nokta arasındaki Öklid mesafesini hesaplar.",
+      "tags": ["geometri", "mesafe"]
+    },
+    {
+      "id": "func:is_inside_or_near",
+      "label": "is_inside_or_near()",
+      "type": "Function",
+      "layer": "ml_hazard",
+      "path": "src/hazard_analyzer.py",
+      "lines": "25-31",
+      "complexity": "Düşük",
+      "summary": "Ekipman veya el aletinin ilgili işçiye %15 toleransla ait olup olmadığını kontrol eder.",
+      "tags": ["uzamsal", "eşleştirme"]
+    },
+    {
+      "id": "func:compute_true_spark_ratio",
+      "label": "compute_true_spark_ratio()",
+      "type": "Function",
+      "layer": "ml_hazard",
+      "path": "src/hazard_analyzer.py",
+      "lines": "34-69",
+      "complexity": "Orta",
+      "summary": "Arka plan parlaklığını denetleyip aşırı parlak ark çekirdeği (V>245, S<35) ile çevresel kor halesini birlikte doğrulayarak kıvılcım oranı döndürür.",
+      "tags": ["kıvılcım", "hsv", "parlama-filtresi"]
+    },
+    {
+      "id": "func:compute_spark_brightness_ratio",
+      "label": "compute_spark_brightness_ratio()",
+      "type": "Function",
+      "layer": "ml_hazard",
+      "path": "src/hazard_analyzer.py",
+      "lines": "72-74",
+      "complexity": "Düşük",
+      "summary": "compute_true_spark_ratio için geriye dönük uyumlu çağrı sarmalayıcısı.",
+      "tags": ["uyumluluk", "kıvılcım"]
+    },
+    {
+      "id": "func:extract_scene_hazard_features",
+      "label": "extract_scene_hazard_features()",
+      "type": "Function",
+      "layer": "ml_hazard",
+      "path": "src/hazard_analyzer.py",
+      "lines": "77-160",
+      "complexity": "Orta",
+      "summary": "configs.params eşikleriyle her işçi için alet-el, alet-yüz, kıvılcım oranı ve eksik KKD sayısını çıkarır.",
+      "tags": ["tehlike-skoru", "kkd-eksikliği"]
+    },
+    {
+      "id": "func:build_sh17_hazard_dataset",
+      "label": "build_sh17_hazard_dataset()",
+      "type": "Function",
+      "layer": "ml_hazard",
+      "path": "src/hazard_analyzer.py",
+      "lines": "163-183",
+      "complexity": "Orta",
+      "summary": "SH17DataLoader public API'si üzerinden görselleri tarayarak tool_hazard_features.csv tablosunu üretir.",
+      "tags": ["veri-seti", "pandas", "sh17"]
+    },
+    {
+      "id": "file:src/visualizer.py",
+      "label": "src/visualizer.py",
+      "type": "File",
+      "layer": "presentation",
+      "path": "src/visualizer.py",
+      "lines": "1-482",
+      "complexity": "Orta",
+      "summary": "Matplotlib ve Seaborn ile model kıyaslama, augmentation etkisi, CM panelleri, korelasyon ve 6 adımlı pipeline grafikleri üretir.",
+      "tags": ["matplotlib", "seaborn", "raporlama"]
+    },
+    {
+      "id": "func:plot_1_algorithm_comparison_dashboard",
+      "label": "plot_1_algorithm_comparison_dashboard()",
+      "type": "Function",
+      "layer": "presentation",
+      "path": "src/visualizer.py",
+      "lines": "59-111",
+      "complexity": "Orta",
+      "summary": "_TASK_METRIC_GROUPS kullanarak SVM, RF, kNN ve Haar modellerinin test metriklerini ve FPS değerlerini çizer.",
+      "tags": ["grafik", "kıyaslama", "fps"]
+    },
+    {
+      "id": "func:plot_2_augmentation_impact",
+      "label": "plot_2_augmentation_impact()",
+      "type": "Function",
+      "layer": "presentation",
+      "path": "src/visualizer.py",
+      "lines": "114-186",
+      "complexity": "Orta",
+      "summary": "Veri çoğaltma öncesi ve sonrası 5-Fold CV doğruluğu ile Test F1 skorlarını karşılaştırır.",
+      "tags": ["grafik", "augmentation", "cv"]
+    },
+    {
+      "id": "func:plot_3_grouped_confusion_matrices",
+      "label": "plot_3_grouped_confusion_matrices()",
+      "type": "Function",
+      "layer": "presentation",
+      "path": "src/visualizer.py",
+      "lines": "189-245",
+      "complexity": "Orta",
+      "summary": "Görev bazlı tüm algoritmaların karmaşıklık matrislerini yan yana panellerde sunar.",
+      "tags": ["grafik", "confusion-matrix"]
+    },
+    {
+      "id": "func:plot_4_full_feature_correlation_and_distributions",
+      "label": "plot_4_full_feature_correlation_and_distributions()",
+      "type": "Function",
+      "layer": "presentation",
+      "path": "src/visualizer.py",
+      "lines": "248-302",
+      "complexity": "Orta",
+      "summary": "9 HSV/kontur özniteliğinin korelasyon matrisini ve sınıf bazlı normalize ortalamalarını çizer.",
+      "tags": ["grafik", "korelasyon", "dağılım"]
+    },
+    {
+      "id": "func:plot_5_hazard_analysis_dashboard",
+      "label": "plot_5_hazard_analysis_dashboard()",
+      "type": "Function",
+      "layer": "presentation",
+      "path": "src/visualizer.py",
+      "lines": "305-359",
+      "complexity": "Orta",
+      "summary": "Alet kullanımı ve eksik KKD sayısına göre potansiyel tehlike korelasyonunu görselleştirir.",
+      "tags": ["grafik", "tehlike-panosu"]
+    },
+    {
+      "id": "func:plot_6_real_pipeline_steps",
+      "label": "plot_6_real_pipeline_steps()",
+      "type": "Function",
+      "layer": "presentation",
+      "path": "src/visualizer.py",
+      "lines": "400-467",
+      "complexity": "Orta",
+      "summary": "Gerçek örnekler üzerinde CLAHE, tek geçişli extract_hsv_patch_artifacts ve render_hog_orientation_canvas adımlarını çizer.",
+      "tags": ["grafik", "pipeline-adımları", "tek-geçiş"]
+    },
+    {
+      "id": "func:run_full_visualization_suite",
+      "label": "run_full_visualization_suite()",
+      "type": "Function",
+      "layer": "presentation",
+      "path": "src/visualizer.py",
+      "lines": "470-478",
+      "complexity": "Düşük",
+      "summary": "Tüm rapor ve sunum grafiklerini results/figures/ altına sırayla üretir.",
+      "tags": ["orkestrasyon", "görselleştirme"]
+    },
+    {
+      "id": "file:main_pipeline.py",
+      "label": "main_pipeline.py",
+      "type": "File",
+      "layer": "presentation",
+      "path": "main_pipeline.py",
+      "lines": "1-133",
+      "complexity": "Orta",
+      "summary": "Eğitim, değerlendirme ve tekil görsel tahmin modlarını yöneten ana CLI giriş noktası.",
+      "tags": ["cli", "pipeline", "giriş-noktası"]
+    },
+    {
+      "id": "func:run_training_pipeline",
+      "label": "run_training_pipeline()",
+      "type": "Function",
+      "layer": "presentation",
+      "path": "main_pipeline.py",
+      "lines": "18-84",
+      "complexity": "Orta",
+      "summary": "3 görev için veri çıkarımı, istatistikler, GroupCV'li augmentation sonrası eğitim, Haar kıyaslaması ve tehlike veri seti üretimini yönetir.",
+      "tags": ["eğitim-hattı", "orkestrasyon"]
+    },
+    {
+      "id": "func:run_single_image_inference",
+      "label": "run_single_image_inference()",
+      "type": "Function",
+      "layer": "presentation",
+      "path": "main_pipeline.py",
+      "lines": "87-118",
+      "complexity": "Orta",
+      "summary": "Birleşik ROI döngüsüyle tek görüntü üzerinde baret, maske ve yelek tahmini yapıp işaretli görseli kaydeder.",
+      "tags": ["çıkarım", "cli", "tekil-görsel"]
+    },
+    {
+      "id": "file:demo_showcase.py",
+      "label": "demo_showcase.py",
+      "type": "File",
+      "layer": "presentation",
+      "path": "demo_showcase.py",
+      "lines": "1-1122",
+      "complexity": "Yüksek",
+      "summary": "Modülerleştirilmiş canlı demo vitrini: önbellekli sahne havuzu, çoklu çalışan seçimi, belirsizlik değerlendirmesi ve uzamsal risk panosu.",
+      "tags": ["gui", "demo", "opencv", "modüler"]
+    },
+    {
+      "id": "func:resolve_scene_annotations",
+      "label": "resolve_scene_annotations()",
+      "type": "Function",
+      "layer": "presentation",
+      "path": "demo_showcase.py",
+      "lines": "86-122",
+      "complexity": "Orta",
+      "summary": "SH17 public API, önbellekli demo_scenes.json indeksi veya tekil HaarCascadeAnalyzer ile sahne kutularını çözer.",
+      "tags": ["etiket-çözümleme", "önbellek"]
+    },
+    {
+      "id": "func:detect_backlight_helmet_dome",
+      "label": "detect_backlight_helmet_dome()",
+      "type": "Function",
+      "layer": "ml_hazard",
+      "path": "demo_showcase.py",
+      "lines": "273-310",
+      "complexity": "Orta",
+      "summary": "Ters ışıkta kalan koyu kafa kırpımlarında Otsu silüet eşiği ve solidity/circularity ile baret kubbesini doğrular.",
+      "tags": ["ters-ışık", "silüet", "baret"]
+    },
+    {
+      "id": "func:evaluate_region_with_uncertainty",
+      "label": "evaluate_region_with_uncertainty()",
+      "type": "Function",
+      "layer": "ml_hazard",
+      "path": "demo_showcase.py",
+      "lines": "328-420",
+      "complexity": "Orta",
+      "summary": "Tek geçişli extract_hsv_patch_artifacts ve modül-seviyesi CLAHE ile 5 adımlı şerit üretir; düşük ışık veya sınır olasılıkta (-1) belirsiz kararı verir.",
+      "tags": ["belirsizlik", "tek-geçiş", "şerit-panel"]
+    },
+    {
+      "id": "func:rank_and_filter_persons",
+      "label": "rank_and_filter_persons()",
+      "type": "Function",
+      "layer": "presentation",
+      "path": "demo_showcase.py",
+      "lines": "423-457",
+      "complexity": "Orta",
+      "summary": "Sahnedeki çalışanları KKD/uzuv etiket puanı ve alan oranına göre sıralayıp arka plan gürültüsünü eler.",
+      "tags": ["işçi-filtreleme", "sıralama"]
+    },
+    {
+      "id": "func:build_dashboard_canvas",
+      "label": "build_dashboard_canvas()",
+      "type": "Function",
+      "layer": "presentation",
+      "path": "demo_showcase.py",
+      "lines": "883-971",
+      "complexity": "Orta",
+      "summary": "_resolve_worker_rois, _assess_spatial_hazards, _draw_dashboard_scene_overlays ve _draw_right_metrics_panel yardımcılarını orkestre ederek 1380x760 panoyu çizer.",
+      "tags": ["dashboard", "orkestrasyon", "canvas"]
+    },
+    {
+      "id": "func:run_interactive_demo",
+      "label": "run_interactive_demo()",
+      "type": "Function",
+      "layer": "presentation",
+      "path": "demo_showcase.py",
+      "lines": "998-1108",
+      "complexity": "Yüksek",
+      "summary": "N/P, W, B/H, R, X (DEMO_DIR korumalı silme), O, S ve Q kısayollarıyla canlı jüri arayüzünü çalıştırır.",
+      "tags": ["etkileşimli", "gui-döngüsü", "güvenli-silme"]
+    },
+    {
+      "id": "file:tests/test_teml_pipeline.py",
+      "label": "tests/test_teml_pipeline.py",
+      "type": "File",
+      "layer": "presentation",
+      "path": "tests/test_teml_pipeline.py",
+      "lines": "1-176",
+      "complexity": "Düşük",
+      "summary": "Geometri, HSV/HOG görselleştirme, <12ms çıkarım hızı, kıvılcım filtresi ve >=%90 metrik doğrulaması yapan birim test dosyası.",
+      "tags": ["test", "unittest", "doğrulama"]
+    },
+    {
+      "id": "class:TestTEMLPipeline",
+      "label": "TestTEMLPipeline",
+      "type": "Class",
+      "layer": "presentation",
+      "path": "tests/test_teml_pipeline.py",
+      "lines": "21-172",
+      "complexity": "Düşük",
+      "summary": "5 birim testiyle TEML pipeline'ının temel doğruluğunu ve performans sınırlarını test eder.",
+      "tags": ["unittest", "regresyon", "performans-testi"]
+    }
+  ],
+  "edges": [
+    {"source": "file:configs/params.py", "target": "doc:README.md", "type": "documents", "label": "Dokümante Eder"},
+    {"source": "file:configs/params.py", "target": "file:src/data_loader.py", "type": "imports", "label": "TASK_PPE_SPEC & Eşikler"},
+    {"source": "file:configs/params.py", "target": "file:src/hsv_contour.py", "type": "imports", "label": "PPE_HSV_RANGES"},
+    {"source": "file:configs/params.py", "target": "file:src/hog_models.py", "type": "imports", "label": "HOG/SVM/Seed Parametreleri"},
+    {"source": "file:configs/params.py", "target": "file:src/haar_detector.py", "type": "imports", "label": "RANDOM_SEED"},
+    {"source": "file:configs/params.py", "target": "file:src/hazard_analyzer.py", "type": "imports", "label": "KKD Sınıfları & Risk Eşikleri"},
+    {"source": "file:configs/params.py", "target": "file:demo_showcase.py", "type": "imports", "label": "KKD Grupları & Eşikler"},
+
+    {"source": "file:src/data_loader.py", "target": "class:BoxAnnotation", "type": "defines", "label": "Tanımlar"},
+    {"source": "file:src/data_loader.py", "target": "class:SH17DataLoader", "type": "defines", "label": "Tanımlar"},
+    {"source": "class:SH17DataLoader", "target": "func:compute_iou", "type": "calls", "label": "IoU Hesaplar"},
+    {"source": "class:SH17DataLoader", "target": "func:box_overlap_ratio", "type": "calls", "label": "Örtüşme Hesaplar"},
+
+    {"source": "file:src/hsv_contour.py", "target": "func:create_hsv_range_mask", "type": "defines", "label": "Tanımlar"},
+    {"source": "file:src/hsv_contour.py", "target": "func:create_combined_ppe_mask", "type": "defines", "label": "Tanımlar"},
+    {"source": "file:src/hsv_contour.py", "target": "func:extract_hsv_patch_artifacts", "type": "defines", "label": "Tanımlar"},
+    {"source": "file:src/hsv_contour.py", "target": "func:extract_hsv_contour_features", "type": "defines", "label": "Tanımlar"},
+    {"source": "file:src/hsv_contour.py", "target": "func:build_hsv_contour_dataframe", "type": "defines", "label": "Tanımlar"},
+    {"source": "file:src/hsv_contour.py", "target": "func:render_hog_orientation_canvas", "type": "defines", "label": "Tanımlar"},
+    {"source": "func:create_combined_ppe_mask", "target": "func:create_hsv_range_mask", "type": "calls", "label": "Maske Birleştirir"},
+    {"source": "func:extract_hsv_patch_artifacts", "target": "func:create_combined_ppe_mask", "type": "calls", "label": "KKD Maskesi Üretir"},
+    {"source": "func:extract_hsv_contour_features", "target": "func:extract_hsv_patch_artifacts", "type": "calls", "label": "Vektörü Döndürür"},
+    {"source": "func:build_hsv_contour_dataframe", "target": "func:extract_hsv_contour_features", "type": "calls", "label": "Öznitelikleri Toplar"},
+
+    {"source": "file:src/hog_models.py", "target": "class:HOGFeatureExtractor", "type": "defines", "label": "Tanımlar"},
+    {"source": "file:src/hog_models.py", "target": "func:augment_training_patches", "type": "defines", "label": "Tanımlar"},
+    {"source": "file:src/hog_models.py", "target": "func:train_and_evaluate_models", "type": "defines", "label": "Tanımlar"},
+    {"source": "file:src/hog_models.py", "target": "func:predict_single_patch", "type": "defines", "label": "Tanımlar"},
+    {"source": "class:HOGFeatureExtractor", "target": "func:extract_hsv_patch_artifacts", "type": "calls", "label": "Tek Geçişli HSV+Kontur"},
+    {"source": "func:train_and_evaluate_models", "target": "class:HOGFeatureExtractor", "type": "calls", "label": "Toplu Öznitelik Çıkarır"},
+    {"source": "func:predict_single_patch", "target": "class:HOGFeatureExtractor", "type": "calls", "label": "Tekil Öznitelik Çıkarır"},
+
+    {"source": "file:src/haar_detector.py", "target": "class:HaarCascadeAnalyzer", "type": "defines", "label": "Tanımlar"},
+    {"source": "class:HaarCascadeAnalyzer", "target": "func:compute_iou", "type": "calls", "label": "NMS/Kutu Çakışması"},
+    {"source": "class:HaarCascadeAnalyzer", "target": "func:create_hsv_range_mask", "type": "calls", "label": "Yelek & Baret HSV Maskesi"},
+
+    {"source": "file:src/hazard_analyzer.py", "target": "func:compute_true_spark_ratio", "type": "defines", "label": "Tanımlar"},
+    {"source": "file:src/hazard_analyzer.py", "target": "func:compute_spark_brightness_ratio", "type": "defines", "label": "Tanımlar"},
+    {"source": "file:src/hazard_analyzer.py", "target": "func:extract_scene_hazard_features", "type": "defines", "label": "Tanımlar"},
+    {"source": "file:src/hazard_analyzer.py", "target": "func:build_sh17_hazard_dataset", "type": "defines", "label": "Tanımlar"},
+    {"source": "func:compute_spark_brightness_ratio", "target": "func:compute_true_spark_ratio", "type": "calls", "label": "Delege Eder"},
+    {"source": "func:extract_scene_hazard_features", "target": "func:box_center", "type": "calls", "label": "Kutu Merkezi"},
+    {"source": "func:extract_scene_hazard_features", "target": "func:euclidean_dist", "type": "calls", "label": "Uzuv-Alet Mesafesi"},
+    {"source": "func:extract_scene_hazard_features", "target": "func:is_inside_or_near", "type": "calls", "label": "İşçi-Nesne Eşleşmesi"},
+    {"source": "func:extract_scene_hazard_features", "target": "func:compute_true_spark_ratio", "type": "calls", "label": "Gerçek Kıvılcım Oranı"},
+    {"source": "func:build_sh17_hazard_dataset", "target": "class:SH17DataLoader", "type": "calls", "label": "Public API (find_image_path, parse_annotations)"},
+    {"source": "func:build_sh17_hazard_dataset", "target": "func:extract_scene_hazard_features", "type": "calls", "label": "Sahne Riski Çıkarır"},
+
+    {"source": "file:main_pipeline.py", "target": "func:run_training_pipeline", "type": "defines", "label": "Tanımlar"},
+    {"source": "file:main_pipeline.py", "target": "func:run_single_image_inference", "type": "defines", "label": "Tanımlar"},
+    {"source": "func:run_training_pipeline", "target": "class:SH17DataLoader", "type": "calls", "label": "Eğitim/Test Yamaları Alır"},
+    {"source": "func:run_training_pipeline", "target": "func:build_hsv_contour_dataframe", "type": "calls", "label": "HSV İstatistikleri Üretir"},
+    {"source": "func:run_training_pipeline", "target": "func:augment_training_patches", "type": "calls", "label": "Grup Kimlikli Çoğaltma"},
+    {"source": "func:run_training_pipeline", "target": "func:train_and_evaluate_models", "type": "calls", "label": "Modelleri Eğitir"},
+    {"source": "func:run_training_pipeline", "target": "class:HaarCascadeAnalyzer", "type": "calls", "label": "Haar Baseline Değerlendirir"},
+    {"source": "func:run_training_pipeline", "target": "func:build_sh17_hazard_dataset", "type": "calls", "label": "Tehlike Tablosu Üretir"},
+    {"source": "func:run_single_image_inference", "target": "class:HaarCascadeAnalyzer", "type": "calls", "label": "Aday ROI Çıkarır"},
+    {"source": "func:run_single_image_inference", "target": "func:predict_single_patch", "type": "calls", "label": "Baret/Maske/Yelek Tahmini"},
+
+    {"source": "file:src/visualizer.py", "target": "func:run_full_visualization_suite", "type": "defines", "label": "Tanımlar"},
+    {"source": "func:run_full_visualization_suite", "target": "func:plot_1_algorithm_comparison_dashboard", "type": "calls", "label": "Çizer"},
+    {"source": "func:run_full_visualization_suite", "target": "func:plot_2_augmentation_impact", "type": "calls", "label": "Çizer"},
+    {"source": "func:run_full_visualization_suite", "target": "func:plot_3_grouped_confusion_matrices", "type": "calls", "label": "Çizer"},
+    {"source": "func:run_full_visualization_suite", "target": "func:plot_4_full_feature_correlation_and_distributions", "type": "calls", "label": "Çizer"},
+    {"source": "func:run_full_visualization_suite", "target": "func:plot_5_hazard_analysis_dashboard", "type": "calls", "label": "Çizer"},
+    {"source": "func:run_full_visualization_suite", "target": "func:plot_6_real_pipeline_steps", "type": "calls", "label": "Çizer"},
+    {"source": "func:plot_6_real_pipeline_steps", "target": "func:extract_hsv_patch_artifacts", "type": "calls", "label": "Tek Geçişli Maske & Kontur"},
+    {"source": "func:plot_6_real_pipeline_steps", "target": "func:render_hog_orientation_canvas", "type": "calls", "label": "HOG Yönelimlerini Çizer"},
+
+    {"source": "file:demo_showcase.py", "target": "func:resolve_scene_annotations", "type": "defines", "label": "Tanımlar"},
+    {"source": "file:demo_showcase.py", "target": "func:evaluate_region_with_uncertainty", "type": "defines", "label": "Tanımlar"},
+    {"source": "file:demo_showcase.py", "target": "func:detect_backlight_helmet_dome", "type": "defines", "label": "Tanımlar"},
+    {"source": "file:demo_showcase.py", "target": "func:rank_and_filter_persons", "type": "defines", "label": "Tanımlar"},
+    {"source": "file:demo_showcase.py", "target": "func:build_dashboard_canvas", "type": "defines", "label": "Tanımlar"},
+    {"source": "file:demo_showcase.py", "target": "func:run_interactive_demo", "type": "defines", "label": "Tanımlar"},
+    {"source": "func:resolve_scene_annotations", "target": "class:SH17DataLoader", "type": "calls", "label": "parse_annotations()"},
+    {"source": "func:resolve_scene_annotations", "target": "class:HaarCascadeAnalyzer", "type": "calls", "label": "Harici Çoklu İşçi Tarar"},
+    {"source": "func:run_interactive_demo", "target": "func:resolve_scene_annotations", "type": "calls", "label": "Sahne Kutularını Çözer"},
+    {"source": "func:run_interactive_demo", "target": "func:build_dashboard_canvas", "type": "calls", "label": "Dashboard Çizer"},
+    {"source": "func:build_dashboard_canvas", "target": "func:rank_and_filter_persons", "type": "calls", "label": "İşçileri Sıralar"},
+    {"source": "func:build_dashboard_canvas", "target": "func:evaluate_region_with_uncertainty", "type": "calls", "label": "Bölgeleri Değerlendirir"},
+    {"source": "func:build_dashboard_canvas", "target": "func:compute_true_spark_ratio", "type": "calls", "label": "Kıvılcım Doğrular"},
+    {"source": "func:evaluate_region_with_uncertainty", "target": "func:predict_single_patch", "type": "calls", "label": "ML Tahmini Alır"},
+    {"source": "func:evaluate_region_with_uncertainty", "target": "func:extract_hsv_patch_artifacts", "type": "calls", "label": "Tek Geçişli Maske & Kontur"},
+    {"source": "func:evaluate_region_with_uncertainty", "target": "func:detect_backlight_helmet_dome", "type": "calls", "label": "Ters Işık Kubbesi"},
+    {"source": "func:evaluate_region_with_uncertainty", "target": "func:render_hog_orientation_canvas", "type": "calls", "label": "HOG Gradyanlarını Çizer"},
+
+    {"source": "file:tests/test_teml_pipeline.py", "target": "class:TestTEMLPipeline", "type": "defines", "label": "Tanımlar"},
+    {"source": "class:TestTEMLPipeline", "target": "func:compute_iou", "type": "tests", "label": "IoU Testi"},
+    {"source": "class:TestTEMLPipeline", "target": "func:box_overlap_ratio", "type": "tests", "label": "Örtüşme Testi"},
+    {"source": "class:TestTEMLPipeline", "target": "func:extract_hsv_contour_features", "type": "tests", "label": "9B Öznitelik Testi"},
+    {"source": "class:TestTEMLPipeline", "target": "func:render_hog_orientation_canvas", "type": "tests", "label": "HOG Tuval Testi"},
+    {"source": "class:TestTEMLPipeline", "target": "func:predict_single_patch", "type": "tests", "label": "<12ms Önbellek Testi"},
+    {"source": "class:TestTEMLPipeline", "target": "func:compute_true_spark_ratio", "type": "tests", "label": "Kıvılcım & Beyaz Duvar Testi"}
+  ]
+}
+  </script>
+
+  <script>
+    const kgData = JSON.parse(document.getElementById('knowledge-graph-data').textContent);
+    const prefersReducedMotion = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+    let network = null;
+    let nodesDataSet = null;
+    let edgesDataSet = null;
+    let activeTourStep = 0;
+    let selectedNodeId = null;
+    const activeLayers = new Set(kgData.metadata.layers.map(l => l.id));
+    const activeTypes = new Set(['File', 'Class', 'Function', 'Document']);
+
+    const typeLabelsTr = {
+      'File': 'Dosya',
+      'Class': 'Sınıf',
+      'Function': 'Fonksiyon',
+      'Document': 'Doküman'
+    };
+
+    const typeSvgs = {
+      'File': '<svg class="w-4 h-4 shrink-0 text-slate-400" fill="none" stroke="currentColor" stroke-width="1.5" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M19.5 14.25v-2.625a3.375 3.375 0 0 0-3.375-3.375h-1.5A1.125 1.125 0 0 1 13.5 7.125v-1.5a3.375 3.375 0 0 0-3.375-3.375H8.25m2.25 0H5.625c-.621 0-1.125.504-1.125 1.125v17.25c0 .621.504 1.125 1.125 1.125h12.75c.621 0 1.125-.504 1.125-1.125V11.25a9 9 0 0 0-9-9Z"/></svg>',
+      'Class': '<svg class="w-4 h-4 shrink-0 text-slate-400" fill="none" stroke="currentColor" stroke-width="1.5" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="m21 7.5-9-5.25L3 7.5m18 0-9 5.25m9-5.25v9l-9 5.25M3 7.5l9 5.25M3 7.5v9l9 5.25m0-9v9"/></svg>',
+      'Function': '<svg class="w-4 h-4 shrink-0 text-slate-400" fill="none" stroke="currentColor" stroke-width="1.5" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M17.25 6.75 22.5 12l-5.25 5.25m-10.5 0L1.5 12l5.25-5.25m7.5-3-4.5 16.5"/></svg>',
+      'Document': '<svg class="w-4 h-4 shrink-0 text-slate-400" fill="none" stroke="currentColor" stroke-width="1.5" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M12 6.042A8.967 8.967 0 0 0 6 3.75c-1.052 0-2.062.18-3 .512v14.25A8.987 8.987 0 0 1 6 18c2.305 0 4.408.867 6 2.292m0-14.25a8.966 8.966 0 0 1 6-2.292c1.052 0 2.062.18 3 .512v14.25A8.987 8.987 0 0 0 18 18a8.967 8.967 0 0 0-6 2.292m0-14.25v14.25"/></svg>'
+    };
+
+    const typeShapes = {
+      'File': 'box',
+      'Class': 'diamond',
+      'Function': 'dot',
+      'Document': 'box'
+    };
+
+    const layerColors = {};
+    kgData.metadata.layers.forEach(l => {
+      layerColors[l.id] = l.color;
+    });
+
+    function animConfig(duration) {
+      return prefersReducedMotion ? { duration: 0 } : { duration: duration, easingFunction: 'easeInOutQuad' };
+    }
+
+    function init() {
+      document.getElementById('stat-node-count').textContent = kgData.nodes.length;
+      document.getElementById('stat-edge-count').textContent = kgData.edges.length;
+      if (kgData.metadata.version) {
+        document.getElementById('stat-version').textContent = 'v' + kgData.metadata.version;
+      }
+
+      document.getElementById('btn-reset-view').onclick = resetView;
+      document.getElementById('tour-prev-btn').onclick = prevTourStep;
+      document.getElementById('tour-next-btn').onclick = nextTourStep;
+
+      document.getElementById('btn-toggle-left').onclick = () => {
+        document.getElementById('left-panel').classList.toggle('hidden');
+        document.getElementById('inspector-panel').classList.add('hidden');
+      };
+      document.getElementById('btn-toggle-right').onclick = () => {
+        document.getElementById('inspector-panel').classList.toggle('hidden');
+        document.getElementById('left-panel').classList.add('hidden');
+      };
+
+      document.getElementById('btn-copy-path').onclick = () => {
+        const text = document.getElementById('node-path-lines').textContent;
+        if (!text || !navigator.clipboard) return;
+        navigator.clipboard.writeText(text).then(() => {
+          const btn = document.getElementById('btn-copy-path');
+          btn.textContent = 'Kopyalandı';
+          setTimeout(() => { btn.textContent = 'Kopyala'; }, 1400);
+        });
+      };
+
+      document.addEventListener('keydown', (e) => {
+        const tag = document.activeElement && document.activeElement.tagName;
+        if (e.key === '/' && tag !== 'INPUT' && tag !== 'TEXTAREA') {
+          e.preventDefault();
+          document.getElementById('search-input').focus();
+        } else if (e.key === 'Escape') {
+          if (document.activeElement === document.getElementById('search-input')) {
+            document.activeElement.blur();
+          } else {
+            deselectNode();
+            if (network) network.unselectAll();
+          }
+        } else if (tag !== 'INPUT' && tag !== 'TEXTAREA') {
+          if (e.key === 'ArrowRight') nextTourStep();
+          if (e.key === 'ArrowLeft') prevTourStep();
+        }
+      });
+
+      buildControls();
+      renderGraph();
+      setupTour();
+    }
+
+    function buildControls() {
+      const typeContainer = document.getElementById('type-filters');
+      ['File', 'Class', 'Function', 'Document'].forEach(type => {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.id = 'type-btn-' + type;
+        btn.setAttribute('aria-pressed', activeTypes.has(type) ? 'true' : 'false');
+        btn.className = 'h-9 px-2.5 rounded-md text-left border flex items-center gap-2 transition focus-visible:outline focus-visible:outline-2 focus-visible:outline-emerald-400 ' + (
+          activeTypes.has(type)
+            ? 'bg-slate-800/90 text-slate-100 border-slate-700'
+            : 'bg-slate-950/70 text-slate-500 border-slate-800/80'
+        );
+        btn.innerHTML = typeSvgs[type] + '<span class="truncate">' + typeLabelsTr[type] + '</span>';
+        btn.onclick = () => {
+          if (activeTypes.has(type)) {
+            if (activeTypes.size > 1) activeTypes.delete(type);
+          } else {
+            activeTypes.add(type);
+          }
+          updateFilterStyles();
+          applyFilters(document.getElementById('search-input').value.toLowerCase().trim());
+        };
+        typeContainer.appendChild(btn);
+      });
+
+      const layerContainer = document.getElementById('layer-filters');
+      kgData.metadata.layers.forEach(layer => {
+        const row = document.createElement('label');
+        row.className = 'min-h-[34px] flex items-center justify-between px-2 py-1.5 rounded-md hover:bg-slate-800/50 cursor-pointer text-xs transition';
+        row.innerHTML = '<div class="flex items-center gap-2.5 min-w-0">' +
+          '<span class="w-2.5 h-2.5 rounded-full shrink-0" style="background-color: ' + layer.color + '"></span>' +
+          '<span class="text-slate-200 truncate">' + layer.name + '</span>' +
+          '</div>' +
+          '<input type="checkbox" id="layer-chk-' + layer.id + '" checked ' +
+          'class="w-4 h-4 rounded bg-slate-950 border-slate-700 text-emerald-500 focus-visible:outline focus-visible:outline-2 focus-visible:outline-emerald-400" />';
+        row.querySelector('input').onchange = (e) => {
+          if (e.target.checked) activeLayers.add(layer.id);
+          else activeLayers.delete(layer.id);
+          applyFilters(document.getElementById('search-input').value.toLowerCase().trim());
+        };
+        layerContainer.appendChild(row);
+      });
+
+      const searchInput = document.getElementById('search-input');
+      const clearBtn = document.getElementById('btn-clear-search');
+      searchInput.addEventListener('input', (e) => {
+        const val = e.target.value;
+        clearBtn.classList.toggle('hidden', val.length === 0);
+        clearBtn.classList.toggle('flex', val.length > 0);
+        applyFilters(val.toLowerCase().trim());
+      });
+      clearBtn.onclick = () => {
+        searchInput.value = '';
+        clearBtn.classList.add('hidden');
+        clearBtn.classList.remove('flex');
+        applyFilters('');
+        searchInput.focus();
+      };
+    }
+
+    function updateFilterStyles() {
+      ['File', 'Class', 'Function', 'Document'].forEach(type => {
+        const btn = document.getElementById('type-btn-' + type);
+        const on = activeTypes.has(type);
+        btn.setAttribute('aria-pressed', on ? 'true' : 'false');
+        btn.className = 'h-9 px-2.5 rounded-md text-left border flex items-center gap-2 transition focus-visible:outline focus-visible:outline-2 focus-visible:outline-emerald-400 ' + (
+          on
+            ? 'bg-slate-800/90 text-slate-100 border-slate-700'
+            : 'bg-slate-950/70 text-slate-500 border-slate-800/80'
+        );
+      });
+    }
+
+    function renderGraph() {
+      const visNodes = kgData.nodes.map(n => {
+        const color = layerColors[n.layer] || '#94a3b8';
+        const shape = typeShapes[n.type] || 'dot';
+        const size = n.type === 'File' ? 22 : n.type === 'Class' ? 18 : n.type === 'Document' ? 20 : 13;
+
+        return {
+          id: n.id,
+          label: n.label,
+          shape: shape,
+          size: size,
+          color: {
+            background: color,
+            border: '#0c0f14',
+            highlight: {
+              background: '#f8fafc',
+              border: color
+            },
+            hover: {
+              background: color,
+              border: '#f8fafc'
+            }
+          },
+          font: {
+            color: '#e2e8f0',
+            size: n.type === 'File' ? 12 : 11,
+            face: 'JetBrains Mono, monospace',
+            strokeWidth: 3,
+            strokeColor: '#0c0f14'
+          },
+          borderWidth: 2,
+          raw: n
+        };
+      });
+
+      const visEdges = kgData.edges.map((e, idx) => ({
+        id: 'e-' + idx,
+        from: e.source,
+        to: e.target,
+        label: e.label,
+        arrows: { to: { enabled: true, scaleFactor: 0.7 } },
+        font: { color: '#64748b', size: 9, align: 'middle', background: '#0c0f14', strokeWidth: 0 },
+        color: { color: '#293245', highlight: '#10b981', hover: '#64748b' },
+        width: 1.2,
+        smooth: { type: 'continuous' },
+        raw: e
+      }));
+
+      nodesDataSet = new vis.DataSet(visNodes);
+      edgesDataSet = new vis.DataSet(visEdges);
+
+      const container = document.getElementById('network-canvas');
+      const data = { nodes: nodesDataSet, edges: edgesDataSet };
+
+      const options = {
+        physics: {
+          solver: 'forceAtlas2Based',
+          forceAtlas2Based: {
+            gravitationalConstant: -75,
+            centralGravity: 0.008,
+            springLength: 135,
+            springConstant: 0.085,
+            damping: 0.88
+          },
+          stabilization: { iterations: 160 }
+        },
+        interaction: {
+          hover: true,
+          tooltipDelay: 120,
+          navigationButtons: false,
+          keyboard: false
+        }
+      };
+
+      network = new vis.Network(container, data, options);
+
+      network.on('click', (params) => {
+        if (params.nodes.length > 0) {
+          selectNode(params.nodes[0]);
+        } else {
+          deselectNode();
+        }
+      });
+    }
+
+    function selectNode(nodeId) {
+      selectedNodeId = nodeId;
+      const node = kgData.nodes.find(n => n.id === nodeId);
+      if (!node) return;
+
+      document.getElementById('inspector-empty').classList.add('hidden');
+      document.getElementById('inspector-details').classList.remove('hidden');
+
+      const badge = document.getElementById('node-badge-type');
+      badge.textContent = typeLabelsTr[node.type] || node.type;
+      badge.className = 'text-[11px] font-mono px-2 py-0.5 rounded bg-slate-800 text-slate-200 border border-slate-700';
+
+      document.getElementById('node-title').textContent = node.label;
+      document.getElementById('node-subtitle').textContent = node.id;
+      document.getElementById('node-summary').textContent = node.summary;
+
+      const layerObj = kgData.metadata.layers.find(l => l.id === node.layer);
+      const layerEl = document.getElementById('node-layer');
+      layerEl.textContent = layerObj ? layerObj.name : node.layer;
+      layerEl.style.color = layerObj ? layerObj.color : '#f1f5f9';
+
+      const compEl = document.getElementById('node-complexity');
+      compEl.textContent = node.complexity;
+      compEl.className = 'font-medium ' + (
+        node.complexity.includes('Yüksek') ? 'text-amber-400' :
+        node.complexity.includes('Orta') ? 'text-sky-400' : 'text-emerald-400'
+      );
+
+      document.getElementById('node-path-lines').textContent = node.path + ':' + node.lines;
+
+      const tagsContainer = document.getElementById('node-tags');
+      tagsContainer.innerHTML = '';
+      (node.tags || []).forEach(tag => {
+        const span = document.createElement('span');
+        span.className = 'bg-slate-800/80 text-slate-300 text-[11px] font-mono px-2 py-0.5 rounded border border-slate-700/70';
+        span.textContent = tag;
+        tagsContainer.appendChild(span);
+      });
+
+      renderRelationList('node-outgoing', kgData.edges.filter(e => e.source === nodeId), 'target', 'Giden bağlantı yok', true);
+      renderRelationList('node-incoming', kgData.edges.filter(e => e.target === nodeId), 'source', 'Gelen bağlantı yok', false);
+    }
+
+    function renderRelationList(elementId, list, key, emptyMsg, isOutgoing) {
+      const container = document.getElementById(elementId);
+      container.innerHTML = '';
+      if (list.length === 0) {
+        const empty = document.createElement('li');
+        empty.className = 'text-slate-500 py-1';
+        empty.textContent = emptyMsg;
+        container.appendChild(empty);
+        return;
+      }
+      list.forEach(e => {
+        const peerId = e[key];
+        const peerNode = kgData.nodes.find(n => n.id === peerId);
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'w-full min-h-[34px] px-2.5 py-1.5 rounded-md bg-slate-900/80 border border-slate-800 hover:border-slate-600 text-left flex items-center justify-between gap-2 transition focus-visible:outline focus-visible:outline-2 focus-visible:outline-emerald-400';
+
+        const nameSpan = document.createElement('span');
+        nameSpan.className = 'font-mono text-slate-200 truncate';
+        nameSpan.textContent = peerNode ? peerNode.label : peerId;
+
+        const relSpan = document.createElement('span');
+        relSpan.className = 'text-[11px] text-slate-400 shrink-0';
+        relSpan.textContent = isOutgoing ? (e.label + ' →') : ('← ' + e.label);
+
+        btn.appendChild(nameSpan);
+        btn.appendChild(relSpan);
+        btn.onclick = () => focusOnNode(peerId);
+
+        const li = document.createElement('li');
+        li.appendChild(btn);
+        container.appendChild(li);
+      });
+    }
+
+    function deselectNode() {
+      selectedNodeId = null;
+      document.getElementById('inspector-empty').classList.remove('hidden');
+      document.getElementById('inspector-details').classList.add('hidden');
+      const badge = document.getElementById('node-badge-type');
+      badge.textContent = 'Seçim yok';
+      badge.className = 'text-[11px] font-mono px-2 py-0.5 rounded bg-slate-800/90 text-slate-300 border border-slate-700/70';
+    }
+
+    function focusOnNode(nodeId) {
+      selectNode(nodeId);
+      network.focus(nodeId, {
+        scale: 1.2,
+        animation: animConfig(550)
+      });
+      network.selectNodes([nodeId]);
+    }
+
+    function applyFilters(query = '') {
+      if (!nodesDataSet) return;
+
+      const updates = [];
+      kgData.nodes.forEach(n => {
+        const matchesLayer = activeLayers.has(n.layer);
+        const matchesType = activeTypes.has(n.type);
+        const matchesQuery = query === '' ||
+          n.label.toLowerCase().includes(query) ||
+          n.path.toLowerCase().includes(query) ||
+          n.summary.toLowerCase().includes(query) ||
+          (n.tags && n.tags.some(t => t.toLowerCase().includes(query)));
+
+        updates.push({ id: n.id, hidden: !(matchesLayer && matchesType && matchesQuery) });
+      });
+
+      nodesDataSet.update(updates);
+    }
+
+    function resetView() {
+      deselectNode();
+      network.fit({ animation: animConfig(700) });
+    }
+
+    function setupTour() {
+      showTourStep(0);
+    }
+
+    function showTourStep(index) {
+      if (!kgData.guided_tour || kgData.guided_tour.length === 0) return;
+      activeTourStep = Math.max(0, Math.min(index, kgData.guided_tour.length - 1));
+
+      const step = kgData.guided_tour[activeTourStep];
+      document.getElementById('tour-step-indicator').textContent = (activeTourStep + 1) + ' / ' + kgData.guided_tour.length;
+      document.getElementById('tour-title').textContent = step.title;
+      document.getElementById('tour-summary').textContent = step.summary;
+      document.getElementById('tour-focus-count').textContent = step.focus_nodes.length + ' odak düğümü';
+
+      document.getElementById('tour-prev-btn').disabled = (activeTourStep === 0);
+      document.getElementById('tour-next-btn').disabled = (activeTourStep === kgData.guided_tour.length - 1);
+
+      network.selectNodes(step.focus_nodes);
+      network.fit({
+        nodes: step.focus_nodes,
+        animation: animConfig(650)
+      });
+
+      if (step.focus_nodes.length > 0) {
+        selectNode(step.focus_nodes[0]);
+      }
+    }
+
+    function nextTourStep() {
+      if (activeTourStep < kgData.guided_tour.length - 1) {
+        showTourStep(activeTourStep + 1);
+      }
+    }
+
+    function prevTourStep() {
+      if (activeTourStep > 0) {
+        showTourStep(activeTourStep - 1);
+      }
+    }
+
+    window.addEventListener('DOMContentLoaded', init);
+  </script>
+</body>
+</html>
